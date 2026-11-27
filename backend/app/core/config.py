@@ -19,6 +19,16 @@ def _env_csv(name: str) -> tuple[str, ...]:
     return tuple(part.strip() for part in raw.split(",") if part.strip())
 
 
+def _env_float(name: str, default: float) -> float:
+    raw = os.environ.get(name, "").strip()
+    if not raw:
+        return default
+    try:
+        return float(raw)
+    except ValueError:
+        return default
+
+
 def _env_path(name: str, default: Path) -> Path:
     raw = os.environ.get(name, "").strip()
     return Path(raw).expanduser() if raw else default
@@ -70,6 +80,17 @@ class AppConfig:
     thumb_cache_mb: int = field(default_factory=lambda: _env_int("PDFBS_THUMB_CACHE_MB", 512))
     capabilities_ttl_seconds: float = 60.0
     dev_no_token: bool = field(default_factory=lambda: os.environ.get("PDFBS_DEV_NO_TOKEN") == "1")
+    agent_enabled: bool = field(default_factory=lambda: os.environ.get("PDFBS_AGENT_ENABLED", "1") == "1")
+    agent_scopes: tuple[str, ...] = field(
+        default_factory=lambda: _env_csv("PDFBS_AGENT_SCOPES") or ("agent:read", "agent:plan")
+    )
+    agent_max_calls: int = field(default_factory=lambda: max(1, _env_int("PDFBS_AGENT_MAX_CALLS", 32)))
+    agent_approval_ttl: float = field(
+        default_factory=lambda: max(1.0, _env_float("PDFBS_AGENT_APPROVAL_TTL", 300.0))
+    )
+    agent_max_payload_kb: int = field(
+        default_factory=lambda: max(1, _env_int("PDFBS_AGENT_MAX_PAYLOAD_KB", 64))
+    )
 
     @property
     def is_cloud(self) -> bool:
@@ -133,6 +154,10 @@ def build_config() -> AppConfig:
         raise RuntimeError("PDFBS_CORS_ORIGINS es obligatorio en modo cloud")
     if config.is_cloud and not config.allowed_hosts:
         raise RuntimeError("PDFBS_ALLOWED_HOSTS es obligatorio en modo cloud")
+    valid_scopes = {"agent:read", "agent:plan", "agent:run", "agent:write"}
+    invalid_scopes = set(config.agent_scopes) - valid_scopes
+    if invalid_scopes:
+        raise RuntimeError(f"PDFBS_AGENT_SCOPES contiene scopes inválidos: {sorted(invalid_scopes)}")
     config.ensure_dirs()
     return config
 

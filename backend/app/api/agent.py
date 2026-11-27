@@ -4,7 +4,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.testclient import TestClient
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
@@ -12,7 +12,7 @@ from starlette.concurrency import run_in_threadpool
 from app.agent.audit import AgentAuditLog
 from app.agent.executor import AgentExecutor
 from app.agent.guardrails import Guardrails
-from app.agent.policy import DEFAULT_SCOPES, AgentPolicy
+from app.agent.policy import AgentPolicy
 from app.agent.registry import AgentToolRegistry
 from app.api.deps import get_services, get_session_id
 from app.services.container import Services
@@ -56,19 +56,28 @@ def _dispatch(method: str, endpoint: str, arguments: dict[str, Any]) -> Any:
     return response.json()
 
 
-def _runtime(request: Request) -> AgentExecutor:
+def _require_enabled(request: Request) -> Services:
+    services: Services = get_services(request)
+    if not services.config.agent_enabled:
+        raise HTTPException(status_code=404, detail="El asistente está deshabilitado.")
+    return services
+
+
+def _runtime(request: Request, services: Services) -> AgentExecutor:
     existing = getattr(request.app.state, "agent_executor", None)
     if existing is not None:
         return existing
 
-    services: Services = get_services(request)
+    config = services.config
     registry = AgentToolRegistry(services.registry.kinds())
     executor = AgentExecutor(
         registry=registry,
-        policy=AgentPolicy(registry, DEFAULT_SCOPES),
-        guardrails=Guardrails(),
+        policy=AgentPolicy(registry, config.agent_scopes),
+        guardrails=Guardrails(max_bytes=config.agent_max_payload_kb * 1024),
         audit=AgentAuditLog(),
         dispatch=_dispatch,
+        max_calls_per_session=config.agent_max_calls,
+        approval_ttl_seconds=config.agent_approval_ttl,
     )
     request.app.state.agent_executor = executor
     return executor
@@ -85,10 +94,11 @@ def _headers(request: Request) -> dict[str, str]:
 
 @router.get("/tools")
 def tools(request: Request) -> dict[str, Any]:
-    executor = _runtime(request)
+    services = _require_enabled(request)
+    executor = _runtime(request, services)
     return {
         "tools": [tool.to_dict() for tool in executor.registry.all()],
-        "scopes": sorted(DEFAULT_SCOPES),
+        "scopes": sorted(services.config.agent_scopes),
     }
 
 
@@ -98,7 +108,8 @@ async def execute(
     request: Request,
     session_id: str = Depends(get_session_id),
 ) -> dict[str, Any]:
-    executor = _runtime(request)
+    services = _require_enabled(request)
+    executor = _runtime(request, services)
     token = _CALL_CONTEXT.set(
         _CallContext(request.app, str(request.base_url), _headers(request))
     )
@@ -121,7 +132,8 @@ def audit(
     session_id: str = Depends(get_session_id),
     limit: int = Query(default=50, ge=1, le=200),
 ) -> dict[str, Any]:
-    executor = _runtime(request)
+    services = _require_enabled(request)
+    executor = _runtime(request, services)
     return {"events": executor.audit.to_dicts(session_id, limit)}
 
 
@@ -130,5 +142,6 @@ def cancel(
     request: Request,
     session_id: str = Depends(get_session_id),
 ) -> dict[str, Any]:
-    executor = _runtime(request)
+    services = _require_enabled(request)
+    executor = _runtime(request, services)
     return {"cancelled": executor.cancel_pending(session_id)}
