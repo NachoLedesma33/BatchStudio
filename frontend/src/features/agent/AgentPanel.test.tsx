@@ -9,7 +9,10 @@ const mocks = vi.hoisted(() => ({
   cancel: vi.fn(),
   tools: vi.fn(),
   rebuild: vi.fn(),
+  request: vi.fn(),
 }));
+
+vi.mock('@/lib/api/client', () => ({ request: mocks.request }));
 
 vi.mock('@/lib/api/agent', () => ({
   agentApi: {
@@ -206,6 +209,38 @@ describe('AgentPanel', () => {
     expect(mocks.cancel).toHaveBeenCalledTimes(1);
     expect(mocks.execute).toHaveBeenCalledTimes(1);
     expect(screen.getByText(/Confirmación cancelada/)).toBeInTheDocument();
+  });
+
+  it('consulta el LLM local y ejecuta la propuesta solo tras confirmacion', async () => {
+    const user = userEvent.setup();
+    mocks.tools.mockResolvedValue({
+      tools: [makeTool('documents.list')],
+      scopes: ['agent:read'],
+      llm: { enabled: true, mode: 'ollama-local', model: 'qwen3:4b' },
+    });
+    mocks.request.mockResolvedValue({
+      status: 'ok',
+      text: 'Propuse una acción. Revisala antes de ejecutarla.',
+      tool: 'documents.list',
+      arguments: {},
+      approval_required: false,
+    });
+    render(<AgentPanel announce={vi.fn()} />);
+    await waitFor(() => expect(mocks.tools).toHaveBeenCalledTimes(1));
+
+    expect(screen.getByText(/LLM local · qwen3:4b/)).toBeInTheDocument();
+    await user.type(screen.getByTestId('agent-prompt'), 'listá los documentos');
+    await user.click(screen.getByTestId('agent-ask'));
+
+    await waitFor(() => expect(mocks.request).toHaveBeenCalledWith(
+      '/agent/ask',
+      expect.objectContaining({ method: 'POST' }),
+    ));
+    expect(await screen.findByTestId('agent-proposal')).toBeInTheDocument();
+    expect(mocks.execute).not.toHaveBeenCalled();
+
+    await user.click(screen.getByTestId('agent-proposal-run'));
+    await waitFor(() => expect(mocks.execute).toHaveBeenCalledWith('documents.list', {}, undefined));
   });
 
   it('rechaza argumentos invalidos solo en modo avanzado', async () => {

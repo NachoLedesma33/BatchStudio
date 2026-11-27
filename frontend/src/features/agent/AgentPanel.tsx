@@ -5,11 +5,26 @@ import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { api } from '@/lib/api';
 import { agentApi, type AgentTool } from '@/lib/api/agent';
+import { request } from '@/lib/api/client';
 
 interface Message {
   id: number;
   role: 'user' | 'assistant';
   text: string;
+}
+
+interface AgentLlm {
+  enabled: boolean;
+  mode: string;
+  model: string | null;
+}
+
+interface AskProposal {
+  status: 'ok';
+  text: string;
+  tool: string | null;
+  arguments: Record<string, unknown>;
+  approval_required: boolean;
 }
 
 interface PendingApproval {
@@ -350,20 +365,25 @@ export function AgentPanel({ announce }: AgentPanelProps) {
   const [pending, setPending] = useState<PendingApproval | null>(null);
   const [busy, setBusy] = useState(false);
   const [loadError, setLoadError] = useState('');
+  const [llm, setLlm] = useState<AgentLlm | null>(null);
+  const [prompt, setPrompt] = useState('');
+  const [proposal, setProposal] = useState<AskProposal | null>(null);
   const advancedRef = useRef<HTMLDetailsElement>(null);
 
   useEffect(() => {
     let alive = true;
     agentApi
       .tools()
-      .then((r) => {
+      .then((response) => {
         if (!alive) return;
+        const r = response as typeof response & { llm?: AgentLlm };
         const loadedTools = r.tools ?? [];
         const loadedScopes = r.scopes ?? [];
         const available = new Set(loadedTools.map((tool) => tool.name));
         const allowed = new Set(loadedScopes);
         setTools(loadedTools);
         setScopes(loadedScopes);
+        setLlm(r.llm ?? { enabled: false, mode: 'off', model: null });
         setSelected((current) => current || loadedTools[0]?.name || '');
         setActiveId((current) => {
           const keep = INTENTS.find(
@@ -431,6 +451,39 @@ export function AgentPanel({ announce }: AgentPanelProps) {
     }
   };
 
+  const askLocal = async () => {
+    const text = prompt.trim();
+    if (!llm?.enabled || !text || busy || pending) return;
+    append('user', text);
+    setPrompt('');
+    setProposal(null);
+    setBusy(true);
+    try {
+      const answer = await request<AskProposal>('/agent/ask', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ prompt: text }),
+      });
+      append('assistant', answer.text);
+      const proposedTool = answer.tool;
+      if (proposedTool && available.has(proposedTool)) setProposal({ ...answer, tool: proposedTool });
+      else append('assistant', 'No encontré una acción válida para esa solicitud. Elegí una opción del asistente guiado.');
+    } catch (e) {
+      append('assistant', `No se pudo consultar el modelo local: ${(e as Error).message}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const executeProposal = () => {
+    const tool = proposal?.tool;
+    if (!tool || !proposal || busy || pending) return;
+    const args = proposal.arguments;
+    setProposal(null);
+    append('user', `Ejecutar ${toolLabel(tool)}.`);
+    void run(tool, args, undefined, tool === 'search.query');
+  };
+
   const chooseIntent = (intent: Intent) => {
     setActiveId(intent.id);
     setFieldValues(initialValues(intent));
@@ -494,7 +547,9 @@ export function AgentPanel({ announce }: AgentPanelProps) {
             Elegí qué querés hacer. Los datos se completan con campos, sin JSON. Las acciones sensibles piden confirmación.
           </p>
         </div>
-        <span className="rounded border px-2 py-1 text-[11px] text-muted-foreground">Sin LLM · modo guiado</span>
+        <span className="rounded border px-2 py-1 text-[11px] text-muted-foreground">
+          {llm?.enabled ? `LLM local · ${llm.model ?? 'Ollama'}` : 'Sin LLM · modo guiado'}
+        </span>
       </div>
 
       <div className="flex min-h-[180px] flex-1 flex-col gap-2 overflow-auto rounded border bg-card p-3" role="log" aria-label="Conversación con el asistente">
@@ -516,6 +571,38 @@ export function AgentPanel({ announce }: AgentPanelProps) {
           <div className="flex gap-2">
             <Button data-testid="agent-approve" size="sm" onClick={approve} disabled={busy}>Confirmar</Button>
             <Button data-testid="agent-cancel" size="sm" variant="outline" onClick={cancel} disabled={busy}>Cancelar</Button>
+          </div>
+        </div>
+      )}
+
+      {llm?.enabled && (
+        <form
+          className="flex flex-col gap-2 rounded border bg-muted/30 p-3 sm:flex-row"
+          onSubmit={(event) => { event.preventDefault(); void askLocal(); }}
+        >
+          <label className="flex min-w-0 flex-1 flex-col gap-1 text-[11px] text-muted-foreground">
+            Pedilo con tus palabras
+            <Input
+              data-testid="agent-prompt"
+              value={prompt}
+              onChange={(event) => setPrompt(event.target.value)}
+              placeholder="Ej.: listá los documentos del lote"
+              className="text-xs"
+            />
+          </label>
+          <Button data-testid="agent-ask" type="submit" size="sm" disabled={busy || Boolean(pending) || !prompt.trim()}>
+            Preguntar
+          </Button>
+        </form>
+      )}
+
+      {proposal && (
+        <div data-testid="agent-proposal" className="rounded border border-cyan-500 bg-cyan-50 p-3 text-xs dark:bg-cyan-500/10">
+          <p className="font-semibold">Acción propuesta: {toolLabel(proposal.tool ?? '')}</p>
+          <p className="mt-1 text-[11px] text-muted-foreground">Revisala antes de ejecutarla.</p>
+          <div className="mt-2 flex gap-2">
+            <Button data-testid="agent-proposal-run" size="sm" onClick={executeProposal} disabled={busy || Boolean(pending)}>Ejecutar propuesta</Button>
+            <Button size="sm" variant="outline" onClick={() => setProposal(null)}>Descartar</Button>
           </div>
         </div>
       )}
