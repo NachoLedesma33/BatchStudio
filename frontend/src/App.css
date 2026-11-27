@@ -45,7 +45,7 @@
   --radius-xl: calc(var(--radius) + 4px);
 }
 
-/* Valores base sin JS. La app arranca en Editorial y aplica data-palette antes del pintado. */
+/* Valores base sin JS. La app arranca en Taller y aplica data-palette antes del pintado. */
 :root {
   --p-canvas: #F7F9FC;
   --p-ink: #111C2E;

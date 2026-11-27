@@ -29,7 +29,7 @@ export function resolveInitialPalette(): PaletteId {
   } catch {
     // localStorage puede estar bloqueado.
   }
-  return 'oxblood';
+  return 'graphite';
 }
 
 export function applyPalette(id: PaletteId): void {
