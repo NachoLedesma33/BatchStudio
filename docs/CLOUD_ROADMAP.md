@@ -21,11 +21,11 @@ Regla de ejecución: cada item se marca `[x]` recién cuando pasan los gates cor
 | C5 Frontend cloud (base URL, upload, sin diálogos nativos) | LISTO |
 | C6 Hardening cloud (CORS, rate limit, tamaños, headers) | LISTO |
 | C7 Tests cloud + E2E + gates | LISTO (CI remota verde en `3b8cc8c`) |
-| C8 Runbook, secretos y licencia PyMuPDF | PENDIENTE: decisión PyMuPDF |
+| C8 Runbook, secretos y licencia PyMuPDF | PAUSADO: licencia comercial decidida; secretos pendientes |
 | A0 Agente sin LLM sobre API v2 | LISTO (CI remota verde en `3b8cc8c`) |
 | P0 Verificación F7 (desbloqueo/firma/comparación/PDF-A) | LISTO |
 
-Última corrida local: backend `162 passed`; frontend lint sin errores (warnings preexistentes), `tsc -b`, `17 tests`, build OK.
+Última corrida local: backend `165 passed`; frontend lint sin errores (warnings preexistentes), `tsc -b`, `24 tests`, build OK.
 
 ## C0 — CI + manifiestos de deploy
 
@@ -99,7 +99,7 @@ Regla de ejecución: cada item se marca `[x]` recién cuando pasan los gates cor
 ## C8 — Runbook
 
 - [x] `docs/CLOUD_DEPLOY.md`: orden de variables, secretos y verificación post-deploy.
-- [ ] Decisión PyMuPDF AGPL documentada: cumplimiento o licencia comercial antes de exponer público.
+- [x] Decisión PyMuPDF: licencia comercial elegida 2026-11-27. No exponer público sin clave vigente. Deploy real pausado por decisión del usuario hasta cargar secretos en el panel del proveedor.
 - [x] Aviso de que Render free duerme y su FS es efímero; Postgres/R2 externos para datos persistentes.
 - [x] Repositorio no expone secretos; `.env.cloud.example` sin valores reales.
 

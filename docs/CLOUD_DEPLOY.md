@@ -8,7 +8,8 @@ Objetivo: publicar la UI en Vercel y la API persistente en Render/Railway sin ro
 2. Postgres externo (Neon/Supabase/Render/Railway). Render Postgres free expira a los 30 días: usar un proveedor separado para producción duradera.
 3. Object storage S3-compatible. Recomendado Cloudflare R2 (egress gratis): bucket privado + access key con permisos `GetObject`, `PutObject`, `DeleteObject`.
 4. Cuenta de Render/Railway y de Vercel.
-5. Decisión legal tomada sobre PyMuPDF (AGPL vs licencia comercial) **antes** de exponer el servicio al público.
+5. Licencia comercial de PyMuPDF decidida 2026-11-27; clave vigente **antes** de exponer el servicio al público.
+6. Deploy real pausado por decisión del usuario: `deploy.yml` sigue como no-op verde hasta cargar secretos en el panel del proveedor.
 
 ## 2. Backend (Render/Railway)
 
