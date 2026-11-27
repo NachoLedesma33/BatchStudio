@@ -20,11 +20,12 @@ Regla de ejecución: cada item se marca `[x]` recién cuando pasan los gates cor
 | C4 Worker durable + materialización + SSE/polling | LISTO |
 | C5 Frontend cloud (base URL, upload, sin diálogos nativos) | LISTO |
 | C6 Hardening cloud (CORS, rate limit, tamaños, headers) | LISTO |
-| C7 Tests cloud + E2E + gates | LOCAL VERDE / CI REMOTA PENDIENTE |
+| C7 Tests cloud + E2E + gates | LISTO (CI remota verde en `3b8cc8c`) |
 | C8 Runbook, secretos y licencia PyMuPDF | PENDIENTE: decisión PyMuPDF |
+| A0 Agente sin LLM sobre API v2 | LISTO (CI remota verde en `3b8cc8c`) |
 | P0 Verificación F7 (desbloqueo/firma/comparación/PDF-A) | LISTO |
 
-Última corrida local: backend `116 passed`; frontend lint sin errores (warnings preexistentes), `tsc -b`, `13 tests`, build OK.
+Última corrida local: backend `162 passed`; frontend lint sin errores (warnings preexistentes), `tsc -b`, `17 tests`, build OK.
 
 ## C0 — CI + manifiestos de deploy
 
@@ -89,11 +90,11 @@ Regla de ejecución: cada item se marca `[x]` recién cuando pasan los gates cor
 
 ## C7 — Gates
 
-- [x] pytest suite completa en local y en modo cloud con mocks de S3 (116 tests).
-- [x] oxlint 0 errores, `tsc -b`, vitest (13 tests), build.
+- [x] pytest suite completa en local y en modo cloud con mocks de S3 (162 tests).
+- [x] oxlint 0 errores, `tsc -b`, vitest (17 tests), build.
 - [x] Prueba de aislamiento: usuario A no ve sesión/doc/job/historial/settings de usuario B.
 - [x] Prueba de que modo local sigue idéntico (token por proceso + path Policy + worker arrancando).
-- [ ] CI de GitHub en verde con los nuevos tests (requiere push).
+- [x] CI de GitHub en verde con los nuevos tests (`3b8cc8c`, run `46060368072`).
 
 ## C8 — Runbook
 
@@ -108,12 +109,29 @@ Regla de ejecución: cada item se marca `[x]` recién cuando pasan los gates cor
 - [x] Corregir lo que no esté realmente implementado.
 - [x] Tests/API de las operaciones tocadas (`tests/unit/test_f7_operations.py`).
 
+## A0 — Agente (sin LLM)
+
+- [x] L1 `backend/app/agent/registry.py`: allowlist deny-by-default derivada de `services.registry.kinds()` + tools `preview`/`run` (`97d0973`).
+- [x] L2 `backend/app/agent/policy.py`: scopes `agent:read|plan|run|write`, default `read+plan`, fail-closed en args malos (`8359f02`).
+- [x] L3 `backend/app/agent/audit.py`: log append-only, seq monótona, redacción de secretos/paths/URLs (`2c11b85`).
+- [x] L4 `backend/app/agent/guardrails.py`: denylist de sistema/import/reglas, paths/URLs/chars/límites (`9a7f917`).
+- [x] L5 `backend/app/agent/executor.py`: HITL L2 con token opaco de un solo uso ligado a args, TTL y límite por sesión (`d23cf1a`).
+- [x] L6 `backend/app/api/agent.py`: `/tools`, `/execute`, `/audit`, `/cancel` sobre la misma sesión/token (`ccd4ed1`).
+- [x] L7-8 UI `AgentPanel` + cliente tipado + pestaña "Asistente" + tests de aprobación/cancelación (`859be37`, `ea5dffc`).
+- [x] L9 configuración `PDFBS_AGENT_*`, kill switch y `.env.agent.example` (`94b334c`, `3b8cc8c`).
+- [x] Test de integración API: scopes, redacción en auditoría, aprobación one-time y kill switch (`3b8cc8c`).
+- [x] Gates locales: `ruff`, pytest `162 passed`, `oxlint`, vitest `17 passed`, `tsc -b`, `build`.
+- [x] CI remota verde (`3b8cc8c`, run `46060368072`).
+- [x] `docs/AGENT_SECURITY.md`: modelo de confianza, capas, configuración y riesgos.
+- [ ] Conexión LLM futura: la salida del modelo nunca debe saltarse registry + policy + guardrails.
+- [ ] Persistir auditoría y añadir rate limit propio antes de exposición pública multiusuario.
+
 ## Gates finales
 
-- `python -m pytest -q` en backend → 116 passed.
+- `python -m pytest -q` en backend → 162 passed.
 - `npm run lint` → 0 errores (warnings preexistentes).
 - `npx tsc -b` → OK.
-- `npm run test:run` → 13 passed.
+- `npm run test:run` → 17 passed.
 - `npm run build` → OK.
-- CI de GitHub en verde → pendiente de push.
+- CI de GitHub en verde → `3b8cc8c`, run `46060368072`.
 - Deploy en seco (`deploy.yml` sin secretos) no rompe nada → lógica verificada; ejecución remota pendiente.
