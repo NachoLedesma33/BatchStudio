@@ -20,6 +20,7 @@ def test_tools_are_allowlist_only_and_scopes_are_visible(client: TestClient) -> 
     response = tools(client)
 
     assert response.status_code == 200
+    assert response.json()['llm'] == {'enabled': False, 'mode': 'off', 'model': None}
     names = {item['name'] for item in response.json()['tools']}
     assert 'documents.list' in names
     assert 'operation.preview.merge' in names
@@ -71,6 +72,10 @@ def test_l2_approval_is_one_time_and_bound_to_arguments(client: TestClient, monk
     reused = execute(client, 'documents.delete', token=pending['approval_token']).json()
     assert reused['status'] == 'denied'
     assert reused['error'] == 'invalid_approval'
+
+
+def test_local_llm_is_off_by_default(client: TestClient) -> None:
+    assert client.post('/api/agent/ask', json={'prompt': 'hola'}).status_code == 404
 
 
 def test_kill_switch_disables_all_agent_endpoints(client: TestClient, monkeypatch) -> None:
