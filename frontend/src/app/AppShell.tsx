@@ -4,7 +4,7 @@ import {
   Files, HardDrive, ChevronLeft, ChevronRight, Merge, CheckCircle,
   Search, Trash, Keyboard, Plus, ExternalLink,
   AlertTriangle, CircleSlash, Save, Copy, Check, Settings,
-  Scissors, LayoutGrid, Wand2, ListTodo,
+  Scissors, LayoutGrid, Wand2, ListTodo, MessageSquare,
 } from 'lucide-react';
 
 import { DndContext, closestCenter, KeyboardSensor, PointerSensor, useSensor, useSensors } from '@dnd-kit/core';
@@ -42,6 +42,7 @@ import { JobsPanel } from '@/features/queue/JobsPanel';
 import { RenameDialog } from '@/features/rename/RenameDialog';
 import { SearchPanel } from '@/features/search/SearchPanel';
 import { RulesPanel } from '@/features/rules/RulesPanel';
+import { AgentPanel } from '@/features/agent/AgentPanel';
 import { useGlobalShortcuts } from '@/lib/hooks/use-global-shortcuts';
 
 type SortMode = 'manual' | 'name' | 'size' | 'pages';
@@ -52,7 +53,7 @@ export default function AppShell() {
   const [outputDir, setOutputDir] = useState('');
   const [outputName, setOutputName] = useState('documentos_unidos.pdf');
   const [overwrite, setOverwrite] = useState(false);
-  const [view, setView] = useState<'merge' | 'split' | 'organize' | 'convert' | 'jobs' | 'search' | 'rules'>('merge');
+  const [view, setView] = useState<'merge' | 'split' | 'organize' | 'convert' | 'jobs' | 'search' | 'rules' | 'agent'>('merge');
   const [searchQuery, setSearchQuery] = useState('');
   const [sortMode, setSortMode] = useState<SortMode>('manual');
   const [onlyDuplicates, setOnlyDuplicates] = useState(false);
@@ -288,13 +289,14 @@ export default function AppShell() {
               <Button size="sm" variant={view === 'convert' ? 'default' : 'outline'} onClick={() => setView('convert')}><Wand2 className="mr-1.5 h-3.5 w-3.5" />Convertir</Button>
               <Button size="sm" variant={view === 'jobs' ? 'default' : 'outline'} onClick={() => setView('jobs')}><ListTodo className="mr-1.5 h-3.5 w-3.5" />Cola</Button>
               <Button size="sm" variant={view === 'search' ? 'default' : 'outline'} onClick={() => setView('search')}><Search className="mr-1.5 h-3.5 w-3.5" />Buscar</Button>
+              <Button size="sm" variant={view === 'agent' ? 'default' : 'outline'} onClick={() => setView('agent')}><MessageSquare className="mr-1.5 h-3.5 w-3.5" />Asistente</Button>
               {!CLOUD_MODE && (
                 <Button size="sm" variant={view === 'rules' ? 'default' : 'outline'} onClick={() => setView('rules')}><Settings className="mr-1.5 h-3.5 w-3.5" />Reglas</Button>
               )}
               <Button size="sm" variant="outline" onClick={() => setShowRename(true)}>Renombrar lote</Button>
             </div>
-            <h1 id="page-title" className="text-xl font-semibold tracking-tight">{view === 'split' ? 'Dividir PDF' : 'Unir documentos PDF'}</h1>
-            <p className="text-sm text-muted-foreground">{view === 'split' ? 'Dividí un PDF en varios archivos por rangos, cada N páginas o página por página.' : 'Organizá tus archivos, revisá su contenido y generá un único documento.'}</p>
+            <h1 id="page-title" className="text-xl font-semibold tracking-tight">{view === 'agent' ? 'Asistente de lotes' : view === 'split' ? 'Dividir PDF' : 'Unir documentos PDF'}</h1>
+            <p className="text-sm text-muted-foreground">{view === 'agent' ? 'Pedí una operación al asistente y revisá el resultado antes de continuar.' : view === 'split' ? 'Dividí un PDF en varios archivos por rangos, cada N páginas o página por página.' : 'Organizá tus archivos, revisá su contenido y generá un único documento.'}</p>
           </div>
           <Button variant="outline" size="sm" onClick={() => setShowClearConfirm(true)} disabled={docs.length === 0}>
             <Trash className="mr-1.5 h-4 w-4" /> Limpiar lote
@@ -533,6 +535,10 @@ export default function AppShell() {
         ) : view === 'search' ? (
         <div className="flex min-w-0 flex-1 flex-col bg-muted/40">
           <SearchPanel docs={docs} announce={announce} onOpen={(docId, page) => { selection.setPreviewId(docId); setPreviewPage(page); setView('merge'); }} />
+        </div>
+        ) : view === 'agent' ? (
+        <div className="flex min-w-0 flex-1 flex-col bg-muted/40">
+          <AgentPanel announce={announce} />
         </div>
         ) : view === 'rules' ? (
         <div className="flex min-w-0 flex-1 flex-col bg-muted/40">
