@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import time
+from dataclasses import replace
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -24,6 +25,29 @@ def test_health_and_capabilities(client: TestClient) -> None:
     assert response.status_code == 200
     assert time.perf_counter() - started < 3.0
     assert response.json()["pdf_engine"]["name"] == "PyMuPDF"
+
+
+def test_capabilities_redacts_server_details_in_cloud(services) -> None:
+    services.config = replace(services.config, mode="cloud")
+    app = create_app(
+        services=services,
+        require_token=False,
+        strict_host=False,
+        start_worker=False,
+    )
+    with TestClient(app) as cloud_client:
+        token = cloud_client.post("/api/auth/claim").json()["token"]
+        payload = cloud_client.get(
+            "/api/capabilities", headers={"X-PDFBS-Token": token}
+        ).json()
+
+    assert set(payload["platform"].values()) == {"redactado"}
+    assert payload["pdf_engine"]["version"] == "redactado"
+    assert payload["pdf_engine"]["name"] == "PyMuPDF"
+    assert all("path" not in tool for tool in payload["tools"].values())
+    assert all(
+        tool["version"] in (None, "redactado") for tool in payload["tools"].values()
+    )
 
 
 def test_documents_flow_and_persistence(client: TestClient, services, three_pdfs) -> None:
