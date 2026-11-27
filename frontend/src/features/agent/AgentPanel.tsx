@@ -56,6 +56,15 @@ const INTENTS: Intent[] = [
     fields: [],
   },
   {
+    id: 'capabilities',
+    label: '¿Qué podés hacer?',
+    tool: 'capabilities.get',
+    scope: 'agent:read',
+    help: 'Explica las funciones listas para usar y las que faltan, en lenguaje simple.',
+    base: {},
+    fields: [],
+  },
+  {
     id: 'search',
     label: 'Buscar texto',
     tool: 'search.query',
@@ -114,9 +123,188 @@ const INTENTS: Intent[] = [
   },
 ];
 
-const formatData = (value: unknown): string => {
-  const text = JSON.stringify(value, null, 2) ?? 'sin datos';
-  return text.length > 2000 ? `${text.slice(0, 2000)}\n…[recortado]` : text;
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const isScalar = (value: unknown): value is string | number | boolean =>
+  ['string', 'number', 'boolean'].includes(typeof value);
+
+const asArray = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
+
+const asText = (value: unknown): string => (isScalar(value) ? String(value) : '');
+
+const asNumber = (value: unknown): number =>
+  typeof value === 'number' && Number.isFinite(value) ? value : 0;
+
+const humanize = (value: string): string =>
+  value.replace(/_/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase());
+
+const OP_LABELS: Record<string, string> = {
+  merge: 'unión',
+  split: 'división',
+  compress: 'compresión',
+  rotate: 'rotación',
+  'auto-rotate': 'rotación automática',
+  crop: 'recorte',
+  extract: 'extracción de páginas',
+  'extract-text': 'extracción de texto',
+  'extract-annotations': 'extracción de anotaciones',
+  'edit-metadata': 'edición de metadatos',
+  'page-numbers': 'numeración de páginas',
+  'pdf-to-images': 'convertir PDF a imágenes',
+  'images-to-pdf': 'convertir imágenes a PDF',
+  watermark: 'marca de agua',
+  unlock: 'desbloqueo',
+  'to-pdfa': 'convertir a PDF/A',
+  'visual-signature': 'firma visual',
+};
+
+const CAPABILITY_LABELS: Record<string, string> = {
+  tesseract: 'OCR (leer texto de imágenes)',
+  libreoffice: 'convertir Word/Excel a PDF',
+  qpdf: 'reparación avanzada de PDF',
+  ghostscript: 'compresión avanzada',
+};
+
+const TOOL_LABELS: Record<string, string> = {
+  'capabilities.get': 'consulta de capacidades',
+  'documents.list': 'lista de PDFs',
+  'operations.list': 'lista de operaciones',
+  'search.query': 'búsqueda en el lote',
+  'search.status': 'estado del índice',
+  'history.list': 'historial',
+};
+
+const toolLabel = (tool: string): string => {
+  const prefix = 'operation.';
+  if (tool.startsWith(prefix)) {
+    const [action, kind = ''] = tool.slice(prefix.length).split('.');
+    const label = OP_LABELS[kind] ?? humanize(kind).toLowerCase();
+    return `${action === 'preview' ? 'plan de' : 'ejecución de'} ${label}`;
+  }
+  return TOOL_LABELS[tool] ?? humanize(tool).toLowerCase();
+};
+
+const WARNING_LABELS: Record<string, string> = {
+  OUTPUT_EXISTS: 'El archivo de destino ya existe. Activá «Sobrescribir» para reemplazarlo.',
+};
+
+const formatBytes = (bytes: number): string => {
+  if (bytes <= 0) return '0 B';
+  if (bytes < 1024) return `${bytes} B`;
+  return bytes >= 1024 * 1024
+    ? `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+    : `${Math.round(bytes / 1024)} KB`;
+};
+
+const formatCapabilities = (value: unknown): string => {
+  const data = isRecord(value) ? value : {};
+  const engine = isRecord(data.pdf_engine) ? data.pdf_engine : {};
+  if (engine.available === false) {
+    return 'No detecté el motor de PDF. No puedo trabajar con archivos hasta que esté disponible.';
+  }
+  const tools = isRecord(data.tools) ? data.tools : {};
+  const unavailable = Object.entries(tools)
+    .filter(([, info]) => isRecord(info) && info.available === false)
+    .map(([name]) => CAPABILITY_LABELS[name] ?? humanize(name).toLowerCase());
+  const ready = 'Tu equipo puede unir, dividir, rotar, comprimir y extraer texto de PDFs.';
+  return unavailable.length
+    ? `${ready} No están disponibles: ${unavailable.join(', ')}. Son funciones extra; no frenan las operaciones básicas.`
+    : `${ready} Todas las funciones detectadas están disponibles.`;
+};
+
+const formatDocuments = (value: unknown): string => {
+  const data = isRecord(value) ? value : {};
+  const docs = asArray(data.documents);
+  if (!docs.length) return 'No hay PDFs en el lote. Importá archivos para empezar.';
+  const examples = docs.slice(0, 4).map((item) => {
+    const doc = isRecord(item) ? item : {};
+    const pages = asNumber(doc.page_count);
+    return `${asText(doc.name) || 'PDF sin nombre'}${pages ? ` (${pages} pág.)` : ''}`;
+  });
+  const extra = docs.length > 4 ? ` y ${docs.length - 4} más` : '';
+  const included = docs.filter((item) => isRecord(item) && item.included !== false).length;
+  return `Tenés ${docs.length} PDF${docs.length === 1 ? '' : 's'} (${included} incluidos): ${examples.join(', ')}${extra}.`;
+};
+
+const formatOperations = (value: unknown): string => {
+  const data = isRecord(value) ? value : {};
+  const kinds = asArray(data.kinds).map((kind) => OP_LABELS[asText(kind)] ?? asText(kind)).filter(Boolean);
+  return kinds.length ? `Podés ${kinds.join(', ')}.` : 'No hay operaciones disponibles.';
+};
+
+const formatSearch = (value: unknown): string => {
+  const data = isRecord(value) ? value : {};
+  const results = asArray(data.results);
+  if (!results.length) return 'No encontré coincidencias.';
+  const examples = results.slice(0, 3).map((item) => {
+    const hit = isRecord(item) ? item : {};
+    const name = asText(hit.document_name ?? hit.name ?? hit.filename);
+    const page = asNumber(hit.page ?? hit.page_number);
+    const snippet = asText(hit.snippet ?? hit.text ?? hit.content ?? hit.match).slice(0, 120);
+    return `${name}${page ? ` pág. ${page}` : ''}${snippet ? `: «${snippet}»` : ''}`.trim();
+  });
+  const more = results.length > 3 ? ' …' : '';
+  return `Encontré ${results.length} coincidencias. ${examples.join(' | ')}${more}`;
+};
+
+const formatPreview = (value: unknown): string => {
+  const data = isRecord(value) ? value : {};
+  const summary = isRecord(data.summary) ? data.summary : {};
+  const kind = asText(data.kind) || 'operación';
+  const label = OP_LABELS[kind] ?? humanize(kind).toLowerCase();
+  const files = asNumber(summary.total_files);
+  const pages = asNumber(summary.total_pages);
+  const base = `Plan de ${label}: ${files} archivo${files === 1 ? '' : 's'}, ${pages} pág${pages === 1 ? 'ina' : 'inas'}, ${formatBytes(asNumber(summary.total_bytes_estimate))} estimados.`;
+  const warnings = asArray(data.warnings).map((item) => {
+    const warning = isRecord(item) ? item : {};
+    const code = asText(warning.code);
+    return WARNING_LABELS[code] ?? asText(warning.message);
+  }).filter(Boolean);
+  const errors = asArray(data.errors).map((item) => {
+    const error = isRecord(item) ? item : {};
+    return asText(error.message ?? error);
+  }).filter(Boolean);
+  const details = [warnings.length ? `Ojo: ${warnings.join(' ')}` : '', errors.length ? `Problemas: ${errors.join(' ')}` : ''].filter(Boolean).join(' ');
+  return `${base}${details ? ` ${details}` : ''} No modifiqué archivos.`;
+};
+
+const formatHistory = (value: unknown): string => {
+  const data = isRecord(value) ? value : {};
+  const items = asArray(data.history ?? data.items ?? data);
+  if (!items.length) return 'Todavía no hay acciones registradas en esta sesión.';
+  const recent = items.slice(-3).map((item) => {
+    const entry = isRecord(item) ? item : {};
+    return asText(entry.summary ?? entry.description ?? entry.action ?? entry.tool);
+  }).filter(Boolean);
+  const suffix = recent.length ? ` Últimas: ${recent.join('; ')}.` : '';
+  return `${items.length} acción${items.length === 1 ? '' : 'es'} registrada${items.length === 1 ? '' : 's'}.${suffix}`;
+};
+
+const formatGeneric = (value: unknown): string => {
+  if (value === null || value === undefined) return 'La herramienta no devolvió datos.';
+  if (isScalar(value)) return String(value);
+  if (Array.isArray(value)) return `La herramienta devolvió ${value.length} elemento${value.length === 1 ? '' : 's'}.`;
+  const record = value as Record<string, unknown>;
+  const fields = Object.entries(record)
+    .filter(([, item]) => isScalar(item))
+    .slice(0, 4)
+    .map(([key, item]) => `${humanize(key).toLowerCase()}: ${String(item)}`);
+  return fields.length
+    ? fields.join(' · ')
+    : `La herramienta devolvió ${Object.keys(record).length} campos.`;
+};
+
+const formatResult = (tool: string, value: unknown): string => {
+  if (tool.startsWith('operation.preview.')) return formatPreview(value);
+  switch (tool) {
+    case 'capabilities.get': return formatCapabilities(value);
+    case 'documents.list': return formatDocuments(value);
+    case 'operations.list': return formatOperations(value);
+    case 'search.query': return formatSearch(value);
+    case 'history.list': return formatHistory(value);
+    default: return formatGeneric(value);
+  }
 };
 
 const initialValues = (intent: Intent): Record<string, FieldValue> =>
@@ -222,13 +410,13 @@ export function AgentPanel({ announce }: AgentPanelProps) {
           const term = String(args.query ?? '').trim();
           append('assistant', `No encontré «${term}» en el lote. Probá otra palabra.`);
         } else {
-          append('assistant', `Listo. ${formatData(result.data)}`);
+          append('assistant', formatResult(tool, result.data));
         }
-        announce(`Agente: ${tool} completado.`);
+        announce(`Agente: ${toolLabel(tool)} completado.`);
       } else if (result.status === 'approval_required') {
         setPending({ token: result.approval_token, tool, args });
-        append('assistant', `«${tool}» necesita tu confirmación antes de ejecutarse.`);
-        announce(`Agente: ${tool} espera confirmación.`);
+        append('assistant', `«${toolLabel(tool)}» necesita tu confirmación antes de ejecutarse.`);
+        announce(`Agente: ${toolLabel(tool)} espera confirmación.`);
       } else if (result.status === 'denied') {
         append('assistant', `Bloqueado: ${result.error || 'sin permiso'}.`);
         announce(`Agente: operación bloqueada.`);
@@ -284,7 +472,7 @@ export function AgentPanel({ announce }: AgentPanelProps) {
 
   const approve = () => {
     if (!pending || busy) return;
-    append('user', `Confirmo ${pending.tool}.`);
+    append('user', `Confirmo ${toolLabel(pending.tool)}.`);
     void run(pending.tool, pending.args, pending.token);
     setPending(null);
   };

@@ -72,7 +72,43 @@ describe('AgentPanel', () => {
     await user.click(screen.getByTestId('agent-send'));
 
     await waitFor(() => expect(mocks.execute).toHaveBeenCalledWith('documents.list', {}, undefined));
-    expect(await screen.findByText(/Listo\./)).toBeInTheDocument();
+    expect(await screen.findByText(/No hay PDFs en el lote/)).toBeInTheDocument();
+  });
+
+  it('explica capabilities en lenguaje de usuario sin volcar el JSON', async () => {
+    const user = userEvent.setup();
+    mocks.tools.mockResolvedValue({
+      tools: [makeTool('capabilities.get'), makeTool('documents.list')],
+      scopes: ['agent:read'],
+    });
+    mocks.execute.mockResolvedValue({
+      ...okResult,
+      tool: 'capabilities.get',
+      data: {
+        checked_at: '2026-11-27T21:36:02.485902+00:00',
+        platform: { system: 'Windows', release: '11', python: '3.12.10' },
+        pdf_engine: { name: 'PyMuPDF', available: true, version: '2.1' },
+        tools: {
+          tesseract: { available: false, path: null, version: null },
+          libreoffice: { available: false, path: null, version: null },
+          qpdf: { available: false, path: null, version: null },
+          ghostscript: { available: false, path: null, version: null },
+        },
+      },
+    });
+    render(<AgentPanel announce={vi.fn()} />);
+    await waitFor(() => expect(mocks.tools).toHaveBeenCalledTimes(1));
+
+    expect(screen.getByTestId('agent-intent-capabilities')).toBeInTheDocument();
+    await user.click(screen.getByTestId('agent-intent-capabilities'));
+    await user.click(screen.getByTestId('agent-send'));
+
+    await waitFor(() => expect(mocks.execute).toHaveBeenCalledWith('capabilities.get', {}, undefined));
+    expect(await screen.findByText(/Tu equipo puede unir, dividir, rotar, comprimir y extraer texto de PDFs/)).toBeInTheDocument();
+    expect(await screen.findByText(/OCR \(leer texto de imágenes\)/)).toBeInTheDocument();
+    expect(screen.queryByText(/Windows 11/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/3\.12\.10/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/"platform"/)).not.toBeInTheDocument();
   });
 
   it('compone los argumentos de busqueda y prepara el indice si falta', async () => {
@@ -118,6 +154,17 @@ describe('AgentPanel', () => {
 
   it('planifica una union sin exponer JSON', async () => {
     const user = userEvent.setup();
+    mocks.execute.mockImplementation((tool: string) => Promise.resolve({
+      ...okResult,
+      tool,
+      data: {
+        kind: 'merge',
+        summary: { total_files: 1, total_pages: 2, total_bytes_estimate: 4216 },
+        items: [],
+        warnings: [],
+        errors: [],
+      },
+    }));
     render(<AgentPanel announce={vi.fn()} />);
     await waitFor(() => expect(mocks.tools).toHaveBeenCalledTimes(1));
 
@@ -125,6 +172,7 @@ describe('AgentPanel', () => {
     await user.click(screen.getByTestId('agent-send'));
 
     await waitFor(() => expect(mocks.execute).toHaveBeenCalledWith('operation.preview.merge', { kind: 'merge', params: {} }, undefined));
+    expect(await screen.findByText(/Plan de unión: 1 archivo, 2 páginas, 4 KB estimados/)).toBeInTheDocument();
     expect(screen.queryByTestId('agent-arguments')).not.toBeVisible();
   });
 
