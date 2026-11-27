@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { HttpResponse, http } from 'msw';
 import { setupServer } from 'msw/node';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -18,6 +18,7 @@ const server = setupServer(
   http.get('*/api/documents', () => HttpResponse.json({ documents: [] })),
   http.post('*/api/sessions/autorestore', () => HttpResponse.json({ restored: false, documents: [] })),
   http.post('*/api/sessions/autosave', () => HttpResponse.json({ path: '/tmp/autosave.json' })),
+  http.get('*/api/agent/tools', () => HttpResponse.json({ tools: [], scopes: [] })),
 );
 
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
@@ -64,5 +65,15 @@ describe('AppShell', () => {
     expect(await screen.findByText('a.pdf')).toBeInTheDocument();
     expect(screen.getByText('3 págs')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Excluir del lote' })).toBeInTheDocument();
+  });
+
+  it('mantiene el layout responsive y el panel del asistente scrolleable', async () => {
+    const { container } = render(<AppShell />);
+    fireEvent.click(screen.getByRole('button', { name: 'Asistente' }));
+
+    expect(container.firstChild).toHaveClass('min-h-screen', 'md:h-screen');
+    const wrapper = screen.getByTestId('agent-panel').parentElement as HTMLElement;
+    expect(wrapper.className).toContain('overflow-y-auto');
+    expect(screen.queryByText('Plantilla de nombre')).not.toBeInTheDocument();
   });
 });

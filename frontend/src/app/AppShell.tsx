@@ -251,7 +251,7 @@ export default function AppShell() {
   ];
 
   return (
-    <div className="flex h-screen flex-col overflow-hidden bg-background text-foreground">
+    <div className="flex min-h-screen flex-col bg-background text-foreground md:h-screen md:overflow-hidden">
       {/* Anuncios para lectores de pantalla */}
       <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">{liveMessage}</div>
 
@@ -279,10 +279,10 @@ export default function AppShell() {
       </header>
 
       {/* Page heading + batch summary */}
-      <section aria-labelledby="page-title" className="flex-shrink-0 border-b bg-card/40 px-5 py-3">
+      <section aria-labelledby="page-title" className="flex-shrink-0 border-b bg-card/40 px-5 py-3 md:max-h-[45vh] md:overflow-y-auto">
         <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
           <div>
-            <div className="mb-2 flex gap-1.5">
+            <div className="mb-2 flex flex-wrap gap-1.5">
               <Button size="sm" variant={view === 'merge' ? 'default' : 'outline'} onClick={() => setView('merge')}><Merge className="mr-1.5 h-3.5 w-3.5" />Unir</Button>
               <Button size="sm" variant={view === 'split' ? 'default' : 'outline'} onClick={() => setView('split')}><Scissors className="mr-1.5 h-3.5 w-3.5" />Dividir</Button>
               <Button size="sm" variant={view === 'organize' ? 'default' : 'outline'} onClick={() => setView('organize')}><LayoutGrid className="mr-1.5 h-3.5 w-3.5" />Organizar</Button>
@@ -344,7 +344,7 @@ export default function AppShell() {
       </section>
 
       {/* Workspace */}
-      <main className="flex min-h-0 flex-1 flex-col md:flex-row">
+      <main className="flex flex-col md:min-h-0 md:flex-1 md:flex-row">
         {/* Document panel */}
         <div className="flex w-full flex-col border-r bg-card md:w-[38%] md:min-w-[340px] md:max-w-[500px]">
           <div className="flex-shrink-0 space-y-2 border-b p-3">
@@ -462,7 +462,7 @@ export default function AppShell() {
           )}
 
           {/* Virtualized document list */}
-          <div ref={listParentRef} className="min-h-0 flex-1 overflow-auto p-2">
+          <div ref={listParentRef} className="h-72 overflow-auto p-2 md:h-auto md:min-h-0 md:flex-1">
             {filteredDocs.length > 0 && (
               <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={session.onDragEnd}>
                 <SortableContext items={filteredDocs.map((d) => d.id)} strategy={verticalListSortingStrategy}>
@@ -521,31 +521,31 @@ export default function AppShell() {
         </div>
 
         {view === 'organize' ? (
-        <div className="flex min-w-0 flex-1 flex-col bg-muted/40">
+        <div className="flex min-w-0 flex-col bg-muted/40 md:min-h-0 md:flex-1 [&>div]:min-h-0 [&>div]:overflow-y-auto">
           <OrganizerPanel documentId={organizeDocId} outputDir={outputDir} announce={announce} />
         </div>
         ) : view === 'convert' ? (
-        <div className="flex min-w-0 flex-1 flex-col bg-muted/40">
+        <div className="flex min-w-0 flex-col bg-muted/40 md:min-h-0 md:flex-1 [&>div]:min-h-0 [&>div]:overflow-y-auto">
           <ConvertPanel docs={docs} outputDir={outputDir} announce={announce} />
         </div>
         ) : view === 'jobs' ? (
-        <div className="flex min-w-0 flex-1 flex-col bg-muted/40">
+        <div className="flex min-w-0 flex-col bg-muted/40 md:min-h-0 md:flex-1 [&>div]:min-h-0 [&>div]:overflow-y-auto">
           <JobsPanel announce={announce} />
         </div>
         ) : view === 'search' ? (
-        <div className="flex min-w-0 flex-1 flex-col bg-muted/40">
+        <div className="flex min-w-0 flex-col bg-muted/40 md:min-h-0 md:flex-1 [&>div]:min-h-0 [&>div]:overflow-y-auto">
           <SearchPanel docs={docs} announce={announce} onOpen={(docId, page) => { selection.setPreviewId(docId); setPreviewPage(page); setView('merge'); }} />
         </div>
         ) : view === 'agent' ? (
-        <div className="flex min-w-0 flex-1 flex-col bg-muted/40">
+        <div className="flex min-w-0 flex-col bg-muted/40 md:min-h-0 md:flex-1 [&>div]:min-h-0 [&>div]:overflow-y-auto">
           <AgentPanel announce={announce} />
         </div>
         ) : view === 'rules' ? (
-        <div className="flex min-w-0 flex-1 flex-col bg-muted/40">
+        <div className="flex min-w-0 flex-col bg-muted/40 md:min-h-0 md:flex-1 [&>div]:min-h-0 [&>div]:overflow-y-auto">
           <RulesPanel announce={announce} />
         </div>
         ) : (
-        <div className="flex min-w-0 flex-1 flex-col bg-muted/40">
+        <div className="flex min-w-0 flex-col bg-muted/40 md:min-h-0 md:flex-1 [&>div]:min-h-0 [&>div]:overflow-y-auto">
           <div className="flex min-h-0 flex-1 flex-col p-4">
             <div className="mb-3 flex items-center justify-between">
               <h2 className="text-xs font-semibold uppercase tracking-wider text-foreground/70">Previsualización</h2>
@@ -616,7 +616,7 @@ export default function AppShell() {
               </div>
             </div>
           )}
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <label
               className="flex h-9 cursor-pointer select-none items-center gap-1.5 text-xs text-muted-foreground"
               title="Si ya existe un PDF con ese nombre, lo reemplaza"
@@ -665,7 +665,7 @@ export default function AppShell() {
           </div>
         )}
       </footer>
-      ) : (
+      ) : view === 'split' ? (
       <footer className="flex-shrink-0 border-t bg-card px-5 py-3 space-y-3">
         <div className="flex flex-wrap items-end gap-3">
           <div className="min-w-[160px] space-y-1">
@@ -759,7 +759,7 @@ export default function AppShell() {
           </div>
         )}
       </footer>
-      )}
+      ) : null}
 
       {/* Keyboard shortcuts help */}
       <ShortcutsDialog open={showShortcuts} onOpenChange={setShowShortcuts} />
