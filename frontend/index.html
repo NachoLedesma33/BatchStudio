@@ -13,6 +13,9 @@
           var dark = stored === 'dark' || (stored !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches);
           if (dark) document.documentElement.classList.add('dark');
           document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
+          var palette = localStorage.getItem('pdf-batch-studio:palette');
+          document.documentElement.dataset.palette =
+            ['navy', 'graphite', 'oxblood', 'forest'].indexOf(palette) !== -1 ? palette : 'oxblood';
         } catch (e) {}
       })();
     </script>

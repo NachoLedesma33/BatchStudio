@@ -24,6 +24,7 @@
   --color-input: var(--input);
   --color-border: var(--border);
   --color-destructive: var(--destructive);
+  --color-success: var(--success);
   --color-accent-foreground: var(--accent-foreground);
   --color-accent: var(--accent);
   --color-muted-foreground: var(--muted-foreground);
@@ -44,73 +45,222 @@
   --radius-xl: calc(var(--radius) + 4px);
 }
 
+/* Valores base sin JS. La app arranca en Editorial y aplica data-palette antes del pintado. */
 :root {
-  --background: #F4F6FA;
-  --foreground: #172033;
-  --card: #FFFFFF;
-  --card-foreground: #172033;
-  --popover: #FFFFFF;
-  --popover-foreground: #172033;
-  --primary: #4F46E5;
-  --primary-foreground: #FFFFFF;
-  --secondary: #F1F5F9;
-  --secondary-foreground: #172033;
-  --muted: #F8FAFC;
-  --muted-foreground: #64748B;
-  --accent: #4F46E5;
-  --accent-foreground: #FFFFFF;
-  --destructive: #B91C1C;
-  --destructive-foreground: #FFFFFF;
-  --border: #E2E8F0;
-  --input: #E2E8F0;
-  --ring: #4F46E5;
-  --radius: 0.5rem;
-  --chart-1: #4F46E5;
-  --chart-2: #14B8A6;
-  --chart-3: #EA580C;
-  --chart-4: #15803D;
-  --chart-5: #B45309;
-  --sidebar: #FFFFFF;
-  --sidebar-foreground: #172033;
-  --sidebar-primary: #4F46E5;
-  --sidebar-primary-foreground: #FFFFFF;
-  --sidebar-accent: #EEF2FF;
-  --sidebar-accent-foreground: #172033;
-  --sidebar-border: #E2E8F0;
-  --sidebar-ring: #4F46E5;
+  --p-canvas: #F7F9FC;
+  --p-ink: #111C2E;
+  --p-card: #FFFFFF;
+  --p-primary: #1E3A5F;
+  --p-primary-ink: #FFFFFF;
+  --p-secondary: #E8EEF6;
+  --p-secondary-ink: #1E3A5F;
+  --p-muted: #EFF3F8;
+  --p-muted-ink: #52637A;
+  --p-border: #DCE4EE;
+  --p-accent: #2563EB;
+  --p-accent-ink: #FFFFFF;
+  --p-ring: #2563EB;
+  --p-destructive: #B42318;
+  --p-destructive-ink: #FFFFFF;
+  --p-success: #0F766E;
+
+  --p-dark-canvas: #0A1220;
+  --p-dark-ink: #E7EEF8;
+  --p-dark-card: #111E32;
+  --p-dark-primary: #3B82F6;
+  --p-dark-primary-ink: #06111F;
+  --p-dark-secondary: #1C2B42;
+  --p-dark-secondary-ink: #DCE7F6;
+  --p-dark-muted: #17253A;
+  --p-dark-muted-ink: #9AAFC8;
+  --p-dark-border: #25374F;
+  --p-dark-accent: #60A5FA;
+  --p-dark-accent-ink: #06111F;
+  --p-dark-ring: #60A5FA;
+  --p-dark-destructive: #F87171;
+  --p-dark-destructive-ink: #1A0A0A;
+  --p-dark-success: #34D399;
+}
+
+/* Taller — grafito + cian. */
+[data-palette='graphite'] {
+  --p-canvas: #F6F7F8;
+  --p-ink: #14181D;
+  --p-card: #FFFFFF;
+  --p-primary: #27313D;
+  --p-primary-ink: #FFFFFF;
+  --p-secondary: #E9ECF0;
+  --p-secondary-ink: #27313D;
+  --p-muted: #F0F2F4;
+  --p-muted-ink: #5B6673;
+  --p-border: #D9DEE5;
+  --p-accent: #0E7490;
+  --p-accent-ink: #FFFFFF;
+  --p-ring: #0E7490;
+  --p-destructive: #B42318;
+  --p-success: #15803D;
+
+  --p-dark-canvas: #0C1014;
+  --p-dark-ink: #E8EDF2;
+  --p-dark-card: #151B22;
+  --p-dark-primary: #AAB6C4;
+  --p-dark-primary-ink: #0C1014;
+  --p-dark-secondary: #1E252D;
+  --p-dark-secondary-ink: #DCE4ED;
+  --p-dark-muted: #171D24;
+  --p-dark-muted-ink: #93A0AD;
+  --p-dark-border: #29323C;
+  --p-dark-accent: #22D3EE;
+  --p-dark-accent-ink: #061318;
+  --p-dark-ring: #22D3EE;
+  --p-dark-destructive: #F87171;
+  --p-dark-success: #4ADE80;
+}
+
+/* Editorial — vino + ámbar. */
+[data-palette='oxblood'] {
+  --p-canvas: #FBF8F5;
+  --p-ink: #241A17;
+  --p-card: #FFFFFF;
+  --p-primary: #4C1D24;
+  --p-primary-ink: #FFFFFF;
+  --p-secondary: #F3E9E4;
+  --p-secondary-ink: #4C1D24;
+  --p-muted: #F7F1ED;
+  --p-muted-ink: #6B554D;
+  --p-border: #E8D9D1;
+  --p-accent: #B45309;
+  --p-accent-ink: #FFFFFF;
+  --p-ring: #B45309;
+  --p-destructive: #B42318;
+  --p-success: #166534;
+
+  --p-dark-canvas: #150F10;
+  --p-dark-ink: #F6EAE6;
+  --p-dark-card: #211719;
+  --p-dark-primary: #D89AA8;
+  --p-dark-primary-ink: #1A0A0E;
+  --p-dark-secondary: #2B1D20;
+  --p-dark-secondary-ink: #F0DFDA;
+  --p-dark-muted: #201517;
+  --p-dark-muted-ink: #BFA69F;
+  --p-dark-border: #3A272A;
+  --p-dark-accent: #F59E0B;
+  --p-dark-accent-ink: #1A1204;
+  --p-dark-ring: #F59E0B;
+  --p-dark-destructive: #F87171;
+  --p-dark-success: #4ADE80;
+}
+
+/* Prensa — verde profundo + turquesa. */
+[data-palette='forest'] {
+  --p-canvas: #F5F8F5;
+  --p-ink: #10251A;
+  --p-card: #FFFFFF;
+  --p-primary: #14432E;
+  --p-primary-ink: #FFFFFF;
+  --p-secondary: #E4EFE8;
+  --p-secondary-ink: #14432E;
+  --p-muted: #EEF4F0;
+  --p-muted-ink: #4F6558;
+  --p-border: #D6E4DA;
+  --p-accent: #0F766E;
+  --p-accent-ink: #FFFFFF;
+  --p-ring: #0F766E;
+  --p-destructive: #B42318;
+  --p-success: #15803D;
+
+  --p-dark-canvas: #0A1510;
+  --p-dark-ink: #E4F2E9;
+  --p-dark-card: #112119;
+  --p-dark-primary: #34D399;
+  --p-dark-primary-ink: #06110B;
+  --p-dark-secondary: #1A3025;
+  --p-dark-secondary-ink: #D8ECDF;
+  --p-dark-muted: #14251C;
+  --p-dark-muted-ink: #91AA99;
+  --p-dark-border: #234535;
+  --p-dark-accent: #2DD4BF;
+  --p-dark-accent-ink: #041310;
+  --p-dark-ring: #2DD4BF;
+  --p-dark-destructive: #F87171;
+  --p-dark-success: #4ADE80;
+}
+
+:root {
+  --background: var(--p-canvas);
+  --foreground: var(--p-ink);
+  --card: var(--p-card);
+  --card-foreground: var(--p-ink);
+  --popover: var(--p-card);
+  --popover-foreground: var(--p-ink);
+  --primary: var(--p-primary);
+  --primary-foreground: var(--p-primary-ink);
+  --secondary: var(--p-secondary);
+  --secondary-foreground: var(--p-secondary-ink);
+  --muted: var(--p-muted);
+  --muted-foreground: var(--p-muted-ink);
+  --accent: var(--p-accent);
+  --accent-foreground: var(--p-accent-ink);
+  --destructive: var(--p-destructive);
+  --destructive-foreground: var(--p-destructive-ink);
+  --success: var(--p-success);
+  --border: var(--p-border);
+  --input: var(--p-border);
+  --ring: var(--p-ring);
+  --radius: 0.625rem;
+  --chart-1: var(--p-accent);
+  --chart-2: var(--p-success);
+  --chart-3: #B45309;
+  --chart-4: #1D4ED8;
+  --chart-5: #7C3AED;
+  --sidebar: var(--p-card);
+  --sidebar-foreground: var(--p-ink);
+  --sidebar-primary: var(--p-primary);
+  --sidebar-primary-foreground: var(--p-primary-ink);
+  --sidebar-accent: var(--p-secondary);
+  --sidebar-accent-foreground: var(--p-secondary-ink);
+  --sidebar-border: var(--p-border);
+  --sidebar-ring: var(--p-ring);
 }
 
 .dark {
-  --background: #0F172A;
-  --foreground: #F1F5F9;
-  --card: #1E293B;
-  --card-foreground: #F1F5F9;
-  --popover: #1E293B;
-  --popover-foreground: #F1F5F9;
-  --primary: #6366F1;
-  --primary-foreground: #FFFFFF;
-  --secondary: #334155;
-  --secondary-foreground: #F1F5F9;
-  --muted: #334155;
-  --muted-foreground: #94A3B8;
-  --accent: #6366F1;
-  --accent-foreground: #FFFFFF;
-  --destructive: #EF4444;
-  --destructive-foreground: #FFFFFF;
-  --border: #334155;
-  --input: #334155;
-  --ring: #6366F1;
-  --chart-1: #818CF8;
-  --chart-2: #2DD4BF;
-  --chart-3: #FB923C;
-  --chart-4: #4ADE80;
-  --chart-5: #FBBF24;
-  --sidebar: #1E293B;
-  --sidebar-foreground: #F1F5F9;
-  --sidebar-primary: #6366F1;
-  --sidebar-primary-foreground: #FFFFFF;
-  --sidebar-accent: #312E81;
-  --sidebar-accent-foreground: #F1F5F9;
-  --sidebar-border: #334155;
-  --sidebar-ring: #6366F1;
+  --background: var(--p-dark-canvas);
+  --foreground: var(--p-dark-ink);
+  --card: var(--p-dark-card);
+  --card-foreground: var(--p-dark-ink);
+  --popover: var(--p-dark-card);
+  --popover-foreground: var(--p-dark-ink);
+  --primary: var(--p-dark-primary);
+  --primary-foreground: var(--p-dark-primary-ink);
+  --secondary: var(--p-dark-secondary);
+  --secondary-foreground: var(--p-dark-secondary-ink);
+  --muted: var(--p-dark-muted);
+  --muted-foreground: var(--p-dark-muted-ink);
+  --accent: var(--p-dark-accent);
+  --accent-foreground: var(--p-dark-accent-ink);
+  --destructive: var(--p-dark-destructive);
+  --destructive-foreground: var(--p-dark-destructive-ink);
+  --success: var(--p-dark-success);
+  --border: var(--p-dark-border);
+  --input: var(--p-dark-border);
+  --ring: var(--p-dark-ring);
+  --chart-1: var(--p-dark-accent);
+  --chart-2: var(--p-dark-success);
+  --chart-3: #F59E0B;
+  --chart-4: #60A5FA;
+  --chart-5: #C084FC;
+  --sidebar: var(--p-dark-card);
+  --sidebar-foreground: var(--p-dark-ink);
+  --sidebar-primary: var(--p-dark-primary);
+  --sidebar-primary-foreground: var(--p-dark-primary-ink);
+  --sidebar-accent: var(--p-dark-secondary);
+  --sidebar-accent-foreground: var(--p-dark-secondary-ink);
+  --sidebar-border: var(--p-dark-border);
+  --sidebar-ring: var(--p-dark-ring);
+}
+
+/* Iconografía más fina y consistente en toda la app. */
+.lucide {
+  stroke-width: 1.75;
 }

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Upload, FolderOpen, Eye, Square, FileText, Loader2,
   Files, HardDrive, ChevronLeft, ChevronRight, Merge, CheckCircle,
-  Search, Trash, HelpCircle, Plus, ExternalLink,
+  Search, Trash, Keyboard, Plus, ExternalLink,
   AlertTriangle, CircleSlash, Save, Copy, Check, Settings,
   Scissors, LayoutGrid, Wand2, ListTodo,
 } from 'lucide-react';
@@ -26,6 +26,8 @@ import { api, CLOUD_MODE } from '@/lib/api';
 import { previewUrl } from '@/lib/api/client';
 import type { PdfDocument } from '@/lib/api';
 import { ThemeToggle } from '@/components/theme-toggle';
+import { PaletteToggle } from '@/components/palette-toggle';
+import { BrandMark } from '@/components/brand-mark';
 import { ShortcutsDialog } from '@/components/shortcuts-dialog';
 import { TriCheckbox } from '@/components/tri-checkbox';
 import { DocumentRow } from '@/features/merge/DocumentRow';
@@ -244,7 +246,7 @@ export default function AppShell() {
     { icon: Files, value: String(totalFiles), label: 'archivos' },
     { icon: FileText, value: String(totalPages), label: 'páginas' },
     { icon: HardDrive, value: formatBytes(totalBytes), label: 'tamaño' },
-    { icon: Check, value: String(includedCount), label: 'incluidos', tone: 'text-emerald-600 dark:text-emerald-400' },
+    { icon: Check, value: String(includedCount), label: 'incluidos', tone: 'text-success' },
   ];
 
   return (
@@ -255,18 +257,19 @@ export default function AppShell() {
       {/* Application header */}
       <header className="flex h-14 flex-shrink-0 items-center justify-between border-b bg-card px-5">
         <div className="flex items-center gap-2.5">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-            <FileText className="h-4 w-4" />
+          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-sm ring-1 ring-inset ring-white/10">
+            <BrandMark className="h-5 w-5" />
           </div>
-          <span className="text-sm font-semibold">PDF Batch Studio</span>
+          <span className="text-sm font-semibold tracking-tight">PDF Batch Studio</span>
           <Badge variant="outline" className="px-1.5 py-0 text-[10px] text-muted-foreground">{CLOUD_MODE ? 'CLOUD' : 'LOCAL'}</Badge>
         </div>
         <div className="flex items-center gap-0.5">
+          <PaletteToggle />
           <ThemeToggle />
           <Tooltip>
             <TooltipTrigger asChild>
               <Button variant="ghost" size="icon-sm" aria-label="Atajos de teclado" onClick={() => setShowShortcuts(true)}>
-                <HelpCircle className="h-4 w-4" />
+                <Keyboard className="h-4 w-4" />
               </Button>
             </TooltipTrigger>
             <TooltipContent>Atajos de teclado (?)</TooltipContent>
@@ -777,7 +780,7 @@ export default function AppShell() {
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               {session.result?.status === 'completed' ? (
-                <><CheckCircle className="h-5 w-5 text-emerald-600 dark:text-emerald-400" /> Unión completada</>
+                <><CheckCircle className="h-5 w-5 text-success" /> Unión completada</>
               ) : session.result?.status === 'completed_with_errors' ? (
                 <><AlertTriangle className="h-5 w-5 text-amber-600 dark:text-amber-400" /> Completado con errores</>
               ) : session.result?.status === 'cancelled' ? (
