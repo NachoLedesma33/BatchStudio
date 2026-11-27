@@ -18,14 +18,14 @@ vi.mock('@/lib/api/agent', () => ({
   },
 }));
 
-const tool = {
-  name: 'documents.list',
+const makeTool = (name: string, scope = 'agent:read') => ({
+  name,
   method: 'GET',
-  endpoint: '/api/documents',
+  endpoint: `/api/${name}`,
   level: 'L0',
-  scope: 'agent:read',
-  description: 'Lista',
-};
+  scope,
+  description: name,
+});
 
 const okResult = {
   status: 'ok',
@@ -38,13 +38,22 @@ const okResult = {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.tools.mockResolvedValue({ tools: [tool], scopes: ['agent:read'] });
+  mocks.tools.mockResolvedValue({
+    tools: [
+      makeTool('documents.list'),
+      makeTool('search.query'),
+      makeTool('history.list'),
+      makeTool('operation.preview.merge', 'agent:plan'),
+      makeTool('operation.run.merge', 'agent:run'),
+    ],
+    scopes: ['agent:read', 'agent:plan'],
+  });
   mocks.execute.mockResolvedValue(okResult);
   mocks.cancel.mockResolvedValue({ cancelled: 1 });
 });
 
 describe('AgentPanel', () => {
-  it('carga herramientas y ejecuta la seleccionada', async () => {
+  it('carga herramientas y ejecuta la accion guiada por defecto', async () => {
     const user = userEvent.setup();
     render(<AgentPanel announce={vi.fn()} />);
 
@@ -55,6 +64,38 @@ describe('AgentPanel', () => {
 
     await waitFor(() => expect(mocks.execute).toHaveBeenCalledWith('documents.list', {}, undefined));
     expect(await screen.findByText(/Listo\./)).toBeInTheDocument();
+  });
+
+  it('compone los argumentos de busqueda con campos con etiqueta', async () => {
+    const user = userEvent.setup();
+    render(<AgentPanel announce={vi.fn()} />);
+    await waitFor(() => expect(mocks.tools).toHaveBeenCalledTimes(1));
+
+    await user.click(screen.getByTestId('agent-intent-search'));
+    fireEvent.change(screen.getByTestId('agent-field-query'), { target: { value: 'factura' } });
+    await user.click(screen.getByTestId('agent-send'));
+
+    await waitFor(() => expect(mocks.execute).toHaveBeenCalledWith('search.query', { query: 'factura', limit: 50 }, undefined));
+  });
+
+  it('no muestra acciones sin el scope configurado', async () => {
+    render(<AgentPanel announce={vi.fn()} />);
+    await waitFor(() => expect(mocks.tools).toHaveBeenCalledTimes(1));
+
+    expect(screen.getByTestId('agent-intent-preview-merge')).toBeInTheDocument();
+    expect(screen.queryByTestId('agent-intent-run-merge')).not.toBeInTheDocument();
+  });
+
+  it('planifica una union sin exponer JSON', async () => {
+    const user = userEvent.setup();
+    render(<AgentPanel announce={vi.fn()} />);
+    await waitFor(() => expect(mocks.tools).toHaveBeenCalledTimes(1));
+
+    await user.click(screen.getByTestId('agent-intent-preview-merge'));
+    await user.click(screen.getByTestId('agent-send'));
+
+    await waitFor(() => expect(mocks.execute).toHaveBeenCalledWith('operation.preview.merge', { kind: 'merge', params: {} }, undefined));
+    expect(screen.queryByTestId('agent-arguments')).not.toBeVisible();
   });
 
   it('pide confirmacion y reenvia el token de aprobacion', async () => {
@@ -89,11 +130,13 @@ describe('AgentPanel', () => {
     expect(screen.getByText(/Confirmación cancelada/)).toBeInTheDocument();
   });
 
-  it('rechaza argumentos que no son un objeto JSON', async () => {
+  it('rechaza argumentos invalidos solo en modo avanzado', async () => {
     const user = userEvent.setup();
     render(<AgentPanel announce={vi.fn()} />);
     await waitFor(() => expect(mocks.tools).toHaveBeenCalledTimes(1));
 
+    const advanced = screen.getByTestId('agent-advanced') as HTMLDetailsElement;
+    advanced.open = true;
     fireEvent.change(screen.getByTestId('agent-arguments'), { target: { value: '{bad' } });
     await user.click(screen.getByTestId('agent-send'));
 
