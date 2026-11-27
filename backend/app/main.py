@@ -9,6 +9,8 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
+from app.api import artifacts as artifacts_api
+from app.api import auth as auth_api
 from app.api import capabilities as capabilities_api
 from app.api import documents as documents_api
 from app.api import jobs as jobs_api
@@ -85,15 +87,29 @@ def create_app(
         token=token_value,
         require_token=token_required,
         strict_host=strict_host,
+        mode=container.config.mode,
+        token_repo=container.api_tokens,
+        config=container.config,
     )
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$",
-        allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
-    )
+    if container.config.is_cloud:
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=list(container.config.cors_origins),
+            allow_credentials=True,
+            allow_methods=["*"],
+            allow_headers=["*"],
+        )
+    else:
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$",
+            allow_credentials=True,
+            allow_methods=["*"],
+            allow_headers=["*"],
+        )
 
+    app.include_router(auth_api.router)
+    app.include_router(artifacts_api.router)
     app.include_router(system_api.router)
     app.include_router(capabilities_api.router)
     app.include_router(search_api.router)

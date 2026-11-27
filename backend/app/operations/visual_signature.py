@@ -19,15 +19,37 @@ from app.operations.base import (
 from app.operations.split import (
     COLLISION_POLICIES,
     DEFAULT_COLLISION_POLICY,
+    SplitSpecError,
+    _close_source,
     _is_taken,
     _open_source,
-    _close_source,
     _read_error,
     _verify_pdf,
-    ensure_pdf_suffix,
-    sanitize_filename,
+    parse_ranges,
     unique_output_path,
 )
+
+
+def _selected_pages(value: Any, page_count: int) -> list[int] | None:
+    """Resuelve `pages` en números 1-based; `None` significa «todas»."""
+    if value in (None, "", [], ()):
+        return None
+    pages: list[int] = []
+    try:
+        if isinstance(value, str):
+            for item in parse_ranges(value, page_count):
+                pages.extend(item.pages)
+        elif isinstance(value, (list, tuple)):
+            for raw in value:
+                page = int(raw)
+                if page < 1 or page > page_count:
+                    raise SplitSpecError("PAGE_OUT_OF_RANGE", f"La página {page} no existe.")
+                pages.append(page)
+        else:
+            raise SplitSpecError("INVALID_PAGES", "Formato de páginas inválido.")
+    except (SplitSpecError, TypeError, ValueError) as exc:
+        raise SplitSpecError("INVALID_PAGES", str(exc)) from exc
+    return sorted(set(pages))
 
 
 def _downloads() -> Path:
@@ -82,6 +104,28 @@ class VisualSignatureOperation(Operation):
             plan.errors.append(PlanMessage("INVALID_COLLISION_POLICY", f"La política «{collision_policy}» no existe."))
             return plan
 
+        try:
+            scale = float(params.get("scale", 0.2))
+        except (TypeError, ValueError):
+            plan.errors.append(PlanMessage("INVALID_SCALE", "La escala de la firma debe ser un número."))
+            return plan
+        if not 0 < scale <= 5:
+            plan.errors.append(PlanMessage("INVALID_SCALE", "La escala de la firma debe estar entre 0 y 5."))
+            return plan
+        position = str(params.get("position", "bottom-right"))
+
+        page_selection: dict[str, list[int]] = {}
+        for doc in docs:
+            try:
+                selected = _selected_pages(params.get("pages"), doc.page_count or 0)
+            except SplitSpecError as exc:
+                plan.errors.append(PlanMessage(exc.code, f"{doc.name}: {exc.message}"))
+                return plan
+            if selected is not None:
+                if not selected:
+                    plan.warnings.append(PlanMessage("NO_PAGES", f"{doc.name}: la selección de páginas está vacía."))
+                page_selection[str(doc.path)] = selected
+
         for doc in docs:
             page_count = doc.page_count or 0
             if page_count < 1:
@@ -109,9 +153,10 @@ class VisualSignatureOperation(Operation):
             "total_pages": sum(len(item.pages or []) for item in plan.items),
             "collision_policy": collision_policy,
             "image_path": image_path,
-            "scale": float(params.get("scale", 0.2)),
-            "position": str(params.get("position", "bottom-right")),
+            "scale": scale,
+            "position": position,
             "pages": params.get("pages"),
+            "page_selection": page_selection,
         }
         if not plan.items and not plan.errors:
             plan.errors.append(PlanMessage("NO_OUTPUTS", "La configuración no genera ningún archivo."))
@@ -128,7 +173,7 @@ class VisualSignatureOperation(Operation):
         image_path = str(plan.summary.get("image_path", ""))
         scale = float(plan.summary.get("scale", 0.2))
         position = str(plan.summary.get("position", "bottom-right"))
-        selected_pages = plan.summary.get("pages")
+        page_selection = plan.summary.get("page_selection") or {}
 
         by_source = {}
         for item in plan.items:
@@ -140,7 +185,7 @@ class VisualSignatureOperation(Operation):
             try:
                 source = _open_source(source_path)
             except Exception as exc:  # noqa: BLE001
-                message = str(exc) or "No se pudo abrir el PDF."
+                message = _read_error(exc)
                 for item in items:
                     processed += 1
                     ctx.item(item.index, item.label, "failed", message=message)
@@ -157,49 +202,51 @@ class VisualSignatureOperation(Operation):
                     processed += 1
                     ctx.item(item.index, item.label, "processing")
                     target = Path(item.output_path or "")
+                    tmp = None
                     try:
                         target = _reserve_target(target, policy)
                         tmp = target.with_name(f".{uuid.uuid4().hex}.pdf")
                         target.parent.mkdir(parents=True, exist_ok=True)
-                        pages_to_sign = item.pages or []
-                        if selected_pages:
-                            if isinstance(selected_pages, str):
-                                from app.operations.split import parse_ranges
-
-                                sel = []
-                                for r in parse_ranges(selected_pages, source.page_count):
-                                    sel.extend(r.pages)
-                                pages_to_sign = [p for p in pages_to_sign if p in sel]
+                        pix = pymupdf.Pixmap(image_path)
+                        img_w = pix.width * scale
+                        img_h = pix.height * scale
+                        pages_to_sign = page_selection.get(source_path) or item.pages or []
                         for page_no in pages_to_sign:
                             page = source[page_no - 1]
                             rect = page.rect
-                            pix = pymupdf.Pixmap(image_path)
-                            img_w = pix.width * scale
-                            img_h = pix.height * scale
+                            margin = 20
+                            available_w = rect.width - 2 * margin
+                            available_h = rect.height - 2 * margin
+                            if available_w <= 0 or available_h <= 0:
+                                raise ValueError("La página es demasiado pequeña para colocar la firma.")
+                            # Nunca dejar coords negativas: achicar la firma si no entra.
+                            factor = min(1.0, available_w / img_w, available_h / img_h)
+                            width, height = img_w * factor, img_h * factor
                             if "bottom" in position:
-                                y = rect.height - img_h - 20
+                                y = rect.height - height - margin
                             else:
-                                y = 20
+                                y = margin
                             if "right" in position:
-                                x = rect.width - img_w - 20
+                                x = rect.width - width - margin
                             elif "center" in position:
-                                x = (rect.width - img_w) / 2
+                                x = (rect.width - width) / 2
                             else:
-                                x = 20
-                            img_rect = pymupdf.Rect(x, y, x + img_w, y + img_h)
-                            page.insert_image(img_rect, filename=image_path)
+                                x = margin
+                            page.insert_image(pymupdf.Rect(x, y, x + width, y + height), filename=image_path)
                         source.save(tmp, garbage=4, deflate=True)
                         os.replace(tmp, target)
-                        tmp.unlink(missing_ok=True)
                         _verify_pdf(target, len(item.pages or []))
                         published += 1
                         ctx.item(item.index, item.label, "completed", output_path=str(target))
                         executed.append(ExecutedItem(item.index, item.label, "completed", str(target)))
                     except Exception as exc:  # noqa: BLE001
-                        message = str(exc) or "No se pudo generar el archivo."
+                        message = _read_error(exc)
                         ctx.item(item.index, item.label, "failed", message=message)
                         executed.append(ExecutedItem(item.index, item.label, "failed", None, message))
                         errors.append({"path": source_path, "output_path": str(target), "message": message})
+                    finally:
+                        if tmp is not None:
+                            tmp.unlink(missing_ok=True)
                     ctx.progress("signing", 100.0 * processed / max(1, total), current=item.label, done=processed, total=total)
             finally:
                 _close_source(source)
@@ -221,7 +268,7 @@ class VisualSignatureOperation(Operation):
             "total_pages": sum(len(item.pages or []) for item in plan.items),
             "output_dirs": output_dirs,
             "output_path": output_dirs[0] if len(output_dirs) == 1 else None,
-            "outputs": [item.output_path for item in executed if item.status == "completed"],
+            "outputs": [item.output_path for item in executed if item.status == "completed" and item.output_path],
             "errors": errors,
             "cancelled": cancelled,
         }

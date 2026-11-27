@@ -5,6 +5,7 @@ from typing import Any, Iterable
 
 from app.db.connection import Database
 from app.db.repositories._common import dumps, loads, now_iso
+from app.db.repositories.sessions import DEFAULT_SESSION_ID
 
 FINAL_STATUSES = ("completed", "completed_with_errors", "failed", "cancelled", "interrupted")
 _RETRYABLE = ("interrupted", "failed", "cancelled", "completed_with_errors")
@@ -61,6 +62,38 @@ class JobRepository:
                 query += f" WHERE status IN ({placeholders})"
                 params.extend(values)
         query += " ORDER BY created_at DESC LIMIT ?"
+        params.append(limit)
+        rows = self.db.connect().execute(query, params).fetchall()
+        return [self._row(row) for row in rows]
+
+    def get_for_session(self, job_id: str, session_id: str) -> dict[str, Any] | None:
+        """Lee un job solo si pertenece a la sesión (legacy sin sesión = local)."""
+        row = self.db.connect().execute(
+            "SELECT j.* FROM jobs j JOIN operations o ON o.id = j.operation_id"
+            " WHERE j.id = ? AND COALESCE(o.session_id, ?) = ?",
+            (job_id, DEFAULT_SESSION_ID, session_id),
+        ).fetchone()
+        if not row:
+            return None
+        job = self._row(row)
+        job["items"] = self.items(job_id)
+        return job
+
+    def list_for_session(
+        self, session_id: str, *, statuses: Iterable[str] | None = None, limit: int = 50
+    ) -> list[dict[str, Any]]:
+        params: list[Any] = [DEFAULT_SESSION_ID, session_id]
+        query = (
+            "SELECT j.* FROM jobs j JOIN operations o ON o.id = j.operation_id"
+            " WHERE COALESCE(o.session_id, ?) = ?"
+        )
+        if statuses:
+            values = [status for status in statuses if status]
+            if values:
+                placeholders = ",".join("?" for _ in values)
+                query += f" AND j.status IN ({placeholders})"
+                params.extend(values)
+        query += " ORDER BY j.created_at DESC LIMIT ?"
         params.append(limit)
         rows = self.db.connect().execute(query, params).fetchall()
         return [self._row(row) for row in rows]

@@ -1,6 +1,10 @@
 from __future__ import annotations
 
+import inspect
 import os
+import re
+import shutil
+import subprocess
 import uuid
 from pathlib import Path
 from typing import Any
@@ -47,6 +51,45 @@ def _stem(doc) -> str:
     return stem or "documento"
 
 
+def _pdfa_backend() -> tuple[str, str] | None:
+    """Requiere generador Y validador; sin ambos no se declara conformidad."""
+    try:
+        generator = "pdf_a" in inspect.signature(pymupdf.Document.save).parameters
+    except (TypeError, ValueError):
+        generator = False
+    validator = next(
+        (found for name in ("verapdf", "veraPDF", "verapdf.bat") if (found := shutil.which(name))),
+        None,
+    )
+    if not generator or not validator:
+        return None
+    return "pymupdf", validator
+
+
+def _verify_pdfa(path: Path, validator: str) -> None:
+    """Exige identificación PDF/A y validación externa real."""
+    with pymupdf.open(path) as check:
+        xmp = str(check.get_xml_metadata() or "")
+        if "pdfaid" not in xmp.lower():
+            raise RuntimeError("El archivo generado no incluye identificación PDF/A en sus metadatos.")
+    try:
+        report = subprocess.run(
+            [validator, "--format", "json", str(path)],
+            capture_output=True,
+            text=True,
+            timeout=120,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise RuntimeError(f"No se pudo ejecutar el validador PDF/A: {exc}") from exc
+    output = report.stdout or ""
+    if re.search(r'"isCompliant"\s*:\s*false', output, re.IGNORECASE) or not re.search(
+        r'"isCompliant"\s*:\s*true', output, re.IGNORECASE
+    ):
+        detail = (report.stderr or output).strip()[:300]
+        raise RuntimeError(f"El validador PDF/A no acreditó conformidad: {detail or 'sin informe'}")
+
+
 class PdfaOperation(Operation):
     kind = "to-pdfa"
 
@@ -77,6 +120,17 @@ class PdfaOperation(Operation):
             plan.errors.append(PlanMessage("INVALID_COLLISION_POLICY", f"La política «{collision_policy}» no existe."))
             return plan
 
+        backend = _pdfa_backend()
+        if backend is None:
+            plan.errors.append(
+                PlanMessage(
+                    "PDFA_UNAVAILABLE",
+                    "Falta el generador (`save(pdf_a=…)` de PyMuPDF) o el validador externo "
+                    "(veraPDF): no se puede garantizar el formato. No se generó ningún archivo.",
+                )
+            )
+            return plan
+
         for doc in docs:
             page_count = doc.page_count or 0
             if page_count < 1:
@@ -103,6 +157,8 @@ class PdfaOperation(Operation):
             "total_files": len(plan.items),
             "total_pages": sum(len(item.pages or []) for item in plan.items),
             "collision_policy": collision_policy,
+            "pdfa_generator": backend[0],
+            "pdfa_validator": backend[1],
         }
         if not plan.items and not plan.errors:
             plan.errors.append(PlanMessage("NO_OUTPUTS", "La configuración no genera ningún archivo."))
@@ -116,6 +172,8 @@ class PdfaOperation(Operation):
         published = 0
         cancelled = False
         policy = str(plan.summary.get("collision_policy", DEFAULT_COLLISION_POLICY))
+        backend = str(plan.summary.get("pdfa_generator") or "")
+        validator = str(plan.summary.get("pdfa_validator") or "")
 
         by_source = {}
         for item in plan.items:
@@ -127,7 +185,7 @@ class PdfaOperation(Operation):
             try:
                 source = _open_source(source_path)
             except Exception as exc:  # noqa: BLE001
-                message = str(exc) or "No se pudo abrir el PDF."
+                message = _read_error(exc)
                 for item in items:
                     processed += 1
                     ctx.item(item.index, item.label, "failed", message=message)
@@ -144,22 +202,31 @@ class PdfaOperation(Operation):
                     processed += 1
                     ctx.item(item.index, item.label, "processing")
                     target = Path(item.output_path or "")
+                    tmp = None
                     try:
-                        target = _reserve_target(target, policy)
-                        tmp = target.with_name(f".{uuid.uuid4().hex}.pdf")
-                        target.parent.mkdir(parents=True, exist_ok=True)
-                        source.save(tmp, garbage=4, deflate=True, clean=True)
-                        os.replace(tmp, target)
-                        tmp.unlink(missing_ok=True)
-                        _verify_pdf(target, len(item.pages or []))
+                        if backend == "pymupdf":
+                            target = _reserve_target(target, policy)
+                            tmp = target.with_name(f".{uuid.uuid4().hex}.pdf")
+                            target.parent.mkdir(parents=True, exist_ok=True)
+                            source.save(tmp, garbage=4, deflate=True, clean=True, pdf_a=2)
+                            os.replace(tmp, target)
+                            _verify_pdf(target, len(item.pages or []))
+                            _verify_pdfa(target, validator)
+                        else:
+                            raise RuntimeError(
+                                "No hay un generador/validador PDF/A disponible: no se puede declarar conformidad."
+                            )
                         published += 1
                         ctx.item(item.index, item.label, "completed", output_path=str(target))
                         executed.append(ExecutedItem(item.index, item.label, "completed", str(target)))
                     except Exception as exc:  # noqa: BLE001
-                        message = str(exc) or "No se pudo generar el archivo PDF/A."
+                        message = _read_error(exc)
                         ctx.item(item.index, item.label, "failed", message=message)
                         executed.append(ExecutedItem(item.index, item.label, "failed", None, message))
                         errors.append({"path": source_path, "output_path": str(target), "message": message})
+                    finally:
+                        if tmp is not None:
+                            tmp.unlink(missing_ok=True)
                     ctx.progress("converting", 100.0 * processed / max(1, total), current=item.label, done=processed, total=total)
             finally:
                 _close_source(source)
@@ -181,7 +248,7 @@ class PdfaOperation(Operation):
             "total_pages": sum(len(item.pages or []) for item in plan.items),
             "output_dirs": output_dirs,
             "output_path": output_dirs[0] if len(output_dirs) == 1 else None,
-            "outputs": [item.output_path for item in executed if item.status == "completed"],
+            "outputs": [item.output_path for item in executed if item.status == "completed" and item.output_path],
             "errors": errors,
             "cancelled": cancelled,
         }

@@ -94,6 +94,13 @@ class DocumentRepository:
             return None
         return row["session_id"], self._row(row)
 
+    def get_for_session(self, document_id: str, session_id: str) -> PdfDocument | None:
+        """Devuelve el documento solo si pertenece a la sesión pedida."""
+        found = self.get_with_session(document_id)
+        if found is None or found[0] != session_id:
+            return None
+        return found[1]
+
     def find_by_path(self, session_id: str, path: str) -> PdfDocument | None:
         row = self.db.connect().execute(
             "SELECT * FROM session_documents WHERE session_id = ? AND path = ?",

@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import json
 import time
-from typing import Any, Iterator
+from collections.abc import Iterator
+from typing import Any
 
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import StreamingResponse
@@ -10,6 +11,7 @@ from fastapi.responses import StreamingResponse
 from app.api.deps import get_services, get_session_id
 from app.core.errors import ApiError
 from app.db.repositories.jobs import FINAL_STATUSES
+from app.db.repositories.sessions import DEFAULT_SESSION_ID
 from app.schemas.api import CreateJobRequest
 from app.services.container import Services
 
@@ -44,11 +46,31 @@ def _sse(payload: dict[str, Any]) -> str:
     return f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
 
 
-def _stream_job(job_id: str, services: Services) -> Iterator[str]:
+def _find_job(job_id: str, session_id: str, services: Services) -> dict[str, Any] | None:
+    job = services.jobs.get_for_session(job_id, session_id)
+    # Jobs viejos sin operación/sesión siguen siendo visibles en local.
+    if (
+        job is None
+        and not services.config.is_cloud
+        and session_id == DEFAULT_SESSION_ID
+        and services.jobs.session_id(job_id) is None
+    ):
+        job = services.jobs.get(job_id)
+    return job
+
+
+def _scoped_job(job_id: str, session_id: str, services: Services) -> dict[str, Any]:
+    job = _find_job(job_id, session_id, services)
+    if job is None:
+        raise ApiError("JOB_NOT_FOUND", "El trabajo no existe.", status_code=404)
+    return job
+
+
+def _stream_job(job_id: str, session_id: str, services: Services) -> Iterator[str]:
     index = 0
     emitted_done = False
     while True:
-        job = services.jobs.get(job_id)
+        job = _find_job(job_id, session_id, services)
         if job is None:
             yield _sse({"type": "error", "message": "El trabajo no existe."})
             return
@@ -96,42 +118,55 @@ def create_job(
 def list_jobs(
     status: str | None = Query(default=None),
     limit: int = Query(default=50, ge=1, le=500),
+    session_id: str = Depends(get_session_id),
     services: Services = Depends(get_services),
 ):
     statuses = [part.strip() for part in status.split(",")] if status else None
-    return {"jobs": services.jobs.list(statuses=statuses, limit=limit)}
+    return {"jobs": services.jobs.list_for_session(session_id, statuses=statuses, limit=limit)}
 
 
 @router.get("/{job_id}")
-def get_job(job_id: str, services: Services = Depends(get_services)):
-    job = services.jobs.get(job_id)
-    if job is None:
-        raise ApiError("JOB_NOT_FOUND", "El trabajo no existe.", status_code=404)
-    return job
+def get_job(
+    job_id: str,
+    session_id: str = Depends(get_session_id),
+    services: Services = Depends(get_services),
+):
+    return _scoped_job(job_id, session_id, services)
 
 
 @router.get("/{job_id}/events")
-def job_events(job_id: str, services: Services = Depends(get_services)):
-    if services.jobs.get(job_id) is None:
-        raise ApiError("JOB_NOT_FOUND", "El trabajo no existe.", status_code=404)
+def job_events(
+    job_id: str,
+    session_id: str = Depends(get_session_id),
+    services: Services = Depends(get_services),
+):
+    _scoped_job(job_id, session_id, services)
     return StreamingResponse(
-        _stream_job(job_id, services),
+        _stream_job(job_id, session_id, services),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
 
 
 @router.post("/{job_id}/cancel")
-def cancel_job(job_id: str, services: Services = Depends(get_services)):
+def cancel_job(
+    job_id: str,
+    session_id: str = Depends(get_session_id),
+    services: Services = Depends(get_services),
+):
+    _scoped_job(job_id, session_id, services)
     if not services.jobs.request_cancel(job_id):
         raise ApiError("JOB_NOT_FOUND", "El trabajo no existe.", status_code=404)
     return {"ok": True}
 
 
 @router.post("/{job_id}/retry", status_code=202)
-def retry_job(job_id: str, services: Services = Depends(get_services)):
-    if services.jobs.get(job_id) is None:
-        raise ApiError("JOB_NOT_FOUND", "El trabajo no existe.", status_code=404)
+def retry_job(
+    job_id: str,
+    session_id: str = Depends(get_session_id),
+    services: Services = Depends(get_services),
+):
+    _scoped_job(job_id, session_id, services)
     if not services.jobs.requeue(job_id):
         raise ApiError(
             "JOB_NOT_RETRYABLE",
@@ -145,11 +180,10 @@ def retry_job(job_id: str, services: Services = Depends(get_services)):
 def export_job_report(
     job_id: str,
     format: str = Query(default="json"),
+    session_id: str = Depends(get_session_id),
     services: Services = Depends(get_services),
 ):
-    job = services.jobs.get(job_id)
-    if job is None:
-        raise ApiError("JOB_NOT_FOUND", "El trabajo no existe.", status_code=404)
+    job = _scoped_job(job_id, session_id, services)
     report = {
         "job_id": job["id"],
         "kind": job["kind"],
@@ -188,10 +222,12 @@ def export_job_report(
             lines.append(f"- {err.get('message')}")
     return {"format": "txt", "content": "\n".join(lines)}
 @router.get("/{job_id}/report")
-def job_report(job_id: str, services: Services = Depends(get_services)):
-    job = services.jobs.get(job_id)
-    if job is None:
-        raise ApiError("JOB_NOT_FOUND", "El trabajo no existe.", status_code=404)
+def job_report(
+    job_id: str,
+    session_id: str = Depends(get_session_id),
+    services: Services = Depends(get_services),
+):
+    job = _scoped_job(job_id, session_id, services)
     return {
         "job_id": job["id"],
         "kind": job["kind"],

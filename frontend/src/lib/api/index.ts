@@ -1,4 +1,6 @@
-import { apiBase, authHeaders, parseError, request } from './client';
+import { apiBase, authHeaders, parseError, request, requestBinary } from './client';
+
+export { CLOUD_MODE } from './client';
 import type { Capabilities, Job, MergeResult, OperationPlan, PdfDocument } from './types';
 
 export type {
@@ -52,6 +54,18 @@ export const api = {
     });
     if (!res.ok) throw await parseError(res);
     return (await res.json()) as DocumentList;
+  },
+  downloadArtifact: async (uri: string, jobId: string, filename?: string) => {
+    const query = `job_id=${encodeURIComponent(jobId)}&uri=${encodeURIComponent(uri)}`;
+    const blob = await requestBinary(`/artifacts/download?${query}`);
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename || uri.split('/').pop() || 'resultado.pdf';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
   },
   removeDocument: (id: string) => request<{ ok: boolean }>(`/documents/${id}`, { method: 'DELETE' }),
   clearDocuments: () => request<{ ok: boolean; removed: number }>('/documents', { method: 'DELETE' }),

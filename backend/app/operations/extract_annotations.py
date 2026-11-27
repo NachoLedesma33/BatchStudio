@@ -114,6 +114,7 @@ class ExtractAnnotationsOperation(Operation):
         total = len(plan.items)
         processed = 0
         published = 0
+        total_annotations = 0
         cancelled = False
         policy = str(plan.summary.get("collision_policy", DEFAULT_COLLISION_POLICY))
 
@@ -153,9 +154,15 @@ class ExtractAnnotationsOperation(Operation):
                             for annot in page.annots() or []:
                                 count += 1
                                 info = annot.info or {}
-                                lines.append(f"[Página {page_no}] {annot.type[1]}: {info.get('content') or info.get('title') or ''}")
+                                content = str(info.get("content") or "")
+                                title = str(info.get("title") or "")
+                                detail = content or title
+                                if content and title and content != title:
+                                    detail = f"{title}: {content}"
+                                lines.append(f"[Página {page_no}] {annot.type[1]}: {detail}")
                         target.parent.mkdir(parents=True, exist_ok=True)
                         target.write_text("\n".join(lines) if lines else "Sin anotaciones.", encoding="utf-8")
+                        total_annotations += count
                         published += 1
                         ctx.item(item.index, item.label, "completed", output_path=str(target))
                         executed.append(ExecutedItem(item.index, item.label, "completed", str(target)))
@@ -185,9 +192,10 @@ class ExtractAnnotationsOperation(Operation):
             "total_pages": sum(len(item.pages or []) for item in plan.items),
             "output_dirs": output_dirs,
             "output_path": output_dirs[0] if len(output_dirs) == 1 else None,
-            "outputs": [item.output_path for item in executed if item.status == "completed"],
+            "outputs": [item.output_path for item in executed if item.status == "completed" and item.output_path],
             "errors": errors,
             "cancelled": cancelled,
+            "total_annotations": total_annotations,
         }
         return OperationResult(status=status, output=output, items=executed, errors=errors, total_items=total, total_pages=sum(len(item.pages or []) for item in plan.items))
 

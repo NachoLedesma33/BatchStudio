@@ -5,6 +5,18 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 DEFAULT_DATA_DIR = Path.home() / ".pdf-batch-studio"
+DEFAULT_CLOUD_DATA_DIR = Path("/tmp/pdf-batch-studio")
+
+
+def _mode() -> str:
+    return os.environ.get("PDFBS_MODE", "local").strip().lower() or "local"
+
+
+def _env_csv(name: str) -> tuple[str, ...]:
+    raw = os.environ.get(name, "").strip()
+    if not raw:
+        return ()
+    return tuple(part.strip() for part in raw.split(",") if part.strip())
 
 
 def _env_path(name: str, default: Path) -> Path:
@@ -32,14 +44,36 @@ class AppConfig:
 
     host: str = "127.0.0.1"
     port: int = 8765
-    data_dir: Path = field(default_factory=lambda: _env_path("PDFBS_DATA_DIR", DEFAULT_DATA_DIR))
+    mode: str = field(default_factory=_mode)
+    data_dir: Path = field(
+        default_factory=lambda: _env_path(
+            "PDFBS_DATA_DIR", DEFAULT_CLOUD_DATA_DIR if _mode() == "cloud" else DEFAULT_DATA_DIR
+        )
+    )
     db_name: str = "app.db"
+    db_url: str = field(default_factory=lambda: os.environ.get("PDFBS_DB_URL", "").strip())
+    storage: str = field(
+        default_factory=lambda: os.environ.get("PDFBS_STORAGE", "s3" if _mode() == "cloud" else "local").strip().lower()
+    )
+    s3_bucket: str = field(default_factory=lambda: os.environ.get("PDFBS_S3_BUCKET", "").strip())
+    s3_endpoint: str = field(default_factory=lambda: os.environ.get("PDFBS_S3_ENDPOINT", "").strip())
+    s3_region: str = field(default_factory=lambda: os.environ.get("PDFBS_S3_REGION", "auto").strip())
+    s3_access_key: str = field(default_factory=lambda: os.environ.get("PDFBS_S3_ACCESS_KEY", "").strip())
+    s3_secret_key: str = field(default_factory=lambda: os.environ.get("PDFBS_S3_SECRET_KEY", "").strip())
+    cors_origins: tuple[str, ...] = field(default_factory=lambda: _env_csv("PDFBS_CORS_ORIGINS"))
+    allowed_hosts: tuple[str, ...] = field(default_factory=lambda: _env_csv("PDFBS_ALLOWED_HOSTS"))
+    max_upload_mb: int = field(default_factory=lambda: _env_int("PDFBS_MAX_UPLOAD_MB", 25))
+    rate_limit_per_min: int = field(default_factory=lambda: _env_int("PDFBS_RATE_LIMIT_PER_MIN", 60))
     worker_count: int = field(default_factory=lambda: max(1, _env_int("PDFBS_WORKER_COUNT", 1)))
     max_files: int = field(default_factory=lambda: _env_int("PDFBS_MAX_FILES", 10000))
     max_path_length: int = field(default_factory=lambda: _env_int("PDFBS_MAX_PATH_LENGTH", 4096))
     thumb_cache_mb: int = field(default_factory=lambda: _env_int("PDFBS_THUMB_CACHE_MB", 512))
     capabilities_ttl_seconds: float = 60.0
     dev_no_token: bool = field(default_factory=lambda: os.environ.get("PDFBS_DEV_NO_TOKEN") == "1")
+
+    @property
+    def is_cloud(self) -> bool:
+        return self.mode == "cloud"
 
     # Rutas derivadas -------------------------------------------------------
     @property
@@ -89,6 +123,16 @@ class AppConfig:
 
 def build_config() -> AppConfig:
     config = AppConfig()
+    if config.mode not in {"local", "cloud"}:
+        raise RuntimeError(f"PDFBS_MODE inválido: {config.mode!r} (usá 'local' o 'cloud')")
+    if config.is_cloud and not config.db_url:
+        raise RuntimeError("PDFBS_DB_URL es obligatorio en modo cloud")
+    if config.is_cloud and config.storage == "s3" and not config.s3_bucket:
+        raise RuntimeError("PDFBS_S3_BUCKET es obligatorio con PDFBS_STORAGE=s3")
+    if config.is_cloud and not config.cors_origins:
+        raise RuntimeError("PDFBS_CORS_ORIGINS es obligatorio en modo cloud")
+    if config.is_cloud and not config.allowed_hosts:
+        raise RuntimeError("PDFBS_ALLOWED_HOSTS es obligatorio en modo cloud")
     config.ensure_dirs()
     return config
 

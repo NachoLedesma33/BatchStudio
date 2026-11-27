@@ -15,6 +15,8 @@ class Database:
     paralela en memoria.
     """
 
+    is_postgres = False
+
     def __init__(self, path: str | Path) -> None:
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -53,6 +55,9 @@ class Database:
     def user_version(self) -> int:
         row = self.connect().execute("PRAGMA user_version").fetchone()
         return int(row[0]) if row else 0
+
+    def set_user_version(self, version: int) -> None:
+        self.connect().execute(f"PRAGMA user_version = {version}")
 
     def close(self) -> None:
         conn = getattr(self._local, "conn", None)

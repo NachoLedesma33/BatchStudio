@@ -102,11 +102,13 @@ class UnlockOperation(Operation):
                 )
             )
 
+        # La contraseña viaja en `params`, no en el plan: el plan se expone en
+        # `/api/operations/preview` y queda legible en la respuesta.
         plan.summary = {
             "total_files": len(plan.items),
             "total_pages": sum(len(item.pages or []) for item in plan.items),
             "collision_policy": collision_policy,
-            "password": password,
+            "password_required": True,
         }
         if not plan.items and not plan.errors:
             plan.errors.append(PlanMessage("NO_OUTPUTS", "La configuración no genera ningún archivo."))
@@ -120,7 +122,9 @@ class UnlockOperation(Operation):
         published = 0
         cancelled = False
         policy = str(plan.summary.get("collision_policy", DEFAULT_COLLISION_POLICY))
-        password = str(plan.summary.get("password", ""))
+        # Compatibilidad con planes generados antes de este cambio: si no hay
+        # `params`, se acepta el valor viejo del summary.
+        password = str(params.get("password") or plan.summary.get("password") or "")
 
         by_source = {}
         for item in plan.items:
@@ -131,12 +135,14 @@ class UnlockOperation(Operation):
                 break
             # open with password
             try:
+                if not Path(source_path).is_file():
+                    raise FileNotFoundError(f"El archivo de origen no existe: {source_path}")
                 source = pymupdf.open(source_path)
-                if source.needs_pass:
-                    if not source.authenticate(password):
-                        raise PermissionError("Contraseña incorrecta.")
+                if source.needs_pass and not source.authenticate(password):
+                    source.close()
+                    raise PermissionError("Contraseña incorrecta.")
             except Exception as exc:  # noqa: BLE001
-                message = str(exc) or "No se pudo abrir el PDF."
+                message = _read_error(exc)
                 for item in items:
                     processed += 1
                     ctx.item(item.index, item.label, "failed", message=message)
@@ -153,22 +159,25 @@ class UnlockOperation(Operation):
                     processed += 1
                     ctx.item(item.index, item.label, "processing")
                     target = Path(item.output_path or "")
+                    tmp = None
                     try:
                         target = _reserve_target(target, policy)
                         tmp = target.with_name(f".{uuid.uuid4().hex}.pdf")
                         target.parent.mkdir(parents=True, exist_ok=True)
                         source.save(tmp, encryption=pymupdf.PDF_ENCRYPT_NONE)
                         os.replace(tmp, target)
-                        tmp.unlink(missing_ok=True)
                         _verify_pdf(target, len(item.pages or []))
                         published += 1
                         ctx.item(item.index, item.label, "completed", output_path=str(target))
                         executed.append(ExecutedItem(item.index, item.label, "completed", str(target)))
                     except Exception as exc:  # noqa: BLE001
-                        message = str(exc) or "No se pudo generar el archivo."
+                        message = _read_error(exc)
                         ctx.item(item.index, item.label, "failed", message=message)
                         executed.append(ExecutedItem(item.index, item.label, "failed", None, message))
                         errors.append({"path": source_path, "output_path": str(target), "message": message})
+                    finally:
+                        if tmp is not None:
+                            tmp.unlink(missing_ok=True)
                     ctx.progress("unlocking", 100.0 * processed / max(1, total), current=item.label, done=processed, total=total)
             finally:
                 try:
@@ -192,7 +201,7 @@ class UnlockOperation(Operation):
             "total_pages": sum(len(item.pages or []) for item in plan.items),
             "output_dirs": output_dirs,
             "output_path": output_dirs[0] if len(output_dirs) == 1 else None,
-            "outputs": [item.output_path for item in executed if item.status == "completed"],
+            "outputs": [item.output_path for item in executed if item.status == "completed" and item.output_path],
             "errors": errors,
             "cancelled": cancelled,
         }

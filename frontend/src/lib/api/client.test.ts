@@ -5,11 +5,13 @@ import { ApiClientError, readToken, request, setToken } from './client';
 beforeEach(() => {
   setToken(null);
   window.sessionStorage.clear();
+  window.localStorage.clear();
   window.history.replaceState(null, '', '/');
 });
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
 });
 
 describe('readToken', () => {
@@ -75,5 +77,50 @@ describe('request', () => {
       code: 'HTTP_503',
       message: 'caído',
     });
+  });
+});
+
+describe('cloud', () => {
+  beforeEach(() => {
+    vi.resetModules();
+    vi.stubEnv('VITE_MODE', 'cloud');
+    vi.stubEnv('VITE_API_BASE', 'https://api.example/api/');
+  });
+
+  it('reclama token una vez y usa la base remota', async () => {
+    const client = await import('./client');
+    const fetchMock = vi.fn(async (url: string | URL | Request) => {
+      const target = String(url);
+      if (target.endsWith('/auth/claim')) {
+        return new Response(JSON.stringify({ token: 'cloud-token' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response(JSON.stringify({ status: 'ok' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    await client.request<{ status: string }>('/health');
+    await client.request<{ status: string }>('/health');
+
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    const first = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(first[0]).toBe('https://api.example/api/auth/claim');
+    const second = fetchMock.mock.calls[1] as unknown as [string, RequestInit];
+    expect(second[0]).toBe('https://api.example/api/health');
+    expect(new Headers(second[1].headers).get('X-PDFBS-Token')).toBe('cloud-token');
+    expect(window.localStorage.getItem('pdfbs_cloud_token')).toBe('cloud-token');
+  });
+
+  it('agrega el token a las URLs de preview', async () => {
+    const client = await import('./client');
+    client.setToken('tok-cloud');
+    expect(client.previewUrl('/documents/abc/preview/1')).toBe(
+      'https://api.example/api/documents/abc/preview/1?token=tok-cloud',
+    );
   });
 });

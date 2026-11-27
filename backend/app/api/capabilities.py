@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from copy import deepcopy
+
 from fastapi import APIRouter, Depends
 
 from app.api.deps import get_services
@@ -13,4 +15,9 @@ def capabilities(
     refresh: bool = False,
     services: Services = Depends(get_services),
 ):
-    return services.capabilities.detect(force=refresh)
+    data = deepcopy(services.capabilities.detect(force=refresh))
+    if services.config.is_cloud:
+        # No filtrar rutas absolutas del servidor.
+        for tool in data.get("tools", {}).values():
+            tool.pop("path", None)
+    return data

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { api } from '@/lib/api';
+import { openEventStream, type EventStream } from '@/lib/api/client';
 
 export interface PageState {
   page_no: number;
@@ -22,7 +23,7 @@ export function usePageOrganizer({ documentId, announce }: UsePageOrganizerOptio
   const [future, setFuture] = useState<PageState[][]>([]);
   const [jobStatus, setJobStatus] = useState<string>('idle');
   const [progress, setProgress] = useState(0);
-  const eventSourceRef = useRef<EventSource | null>(null);
+  const eventSourceRef = useRef<EventStream | null>(null);
 
   const load = useCallback(async () => {
     if (!documentId) { setPages([]); return; }
@@ -153,20 +154,21 @@ export function usePageOrganizer({ documentId, announce }: UsePageOrganizerOptio
       });
       setJobStatus('running');
       if (eventSourceRef.current) eventSourceRef.current.close();
-      const es = new EventSource(`/api/jobs/${r.job_id}/events`);
+      const es = openEventStream(`/jobs/${r.job_id}/events`, {
+        onmessage: (ev) => {
+          try {
+            const data = JSON.parse(ev.data);
+            if (data.type === 'progress') setProgress(data.progress ?? 0);
+            else if (data.type === 'done') {
+              setJobStatus(data.status);
+              es.close();
+              announce(data.status === 'completed' ? 'Extracción completada.' : 'Extracción terminada con problemas.');
+            }
+          } catch {}
+        },
+        onerror: () => es.close(),
+      });
       eventSourceRef.current = es;
-      es.onmessage = (ev) => {
-        try {
-          const data = JSON.parse(ev.data);
-          if (data.type === 'progress') setProgress(data.progress ?? 0);
-          else if (data.type === 'done') {
-            setJobStatus(data.status);
-            es.close();
-            announce(data.status === 'completed' ? 'Extracción completada.' : 'Extracción terminada con problemas.');
-          }
-        } catch {}
-      };
-      es.onerror = () => es.close();
     } catch (e) {
       setJobStatus('failed');
       alert('Error al extraer: ' + (e as Error).message);

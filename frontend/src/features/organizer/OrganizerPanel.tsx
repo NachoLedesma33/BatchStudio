@@ -6,6 +6,7 @@ import { CSS } from '@dnd-kit/utilities';
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
 
+import { previewUrl } from '@/lib/api/client';
 import { usePageOrganizer, type PageState } from './use-page-organizer';
 
 interface SortablePageProps {
@@ -28,7 +29,7 @@ function SortablePage({ page, documentId, selected, onSelect }: SortablePageProp
       {...listeners}
     >
       <img
-        src={`/api/documents/${documentId}/preview/${page.page_no}`}
+        src={previewUrl(`/documents/${documentId}/preview/${page.page_no}`)}
         alt={`Página ${page.page_no}`}
         className="h-28 w-full rounded object-contain"
         style={{ transform: `rotate(${page.rotation}deg)` }}

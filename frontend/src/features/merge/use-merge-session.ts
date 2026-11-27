@@ -3,6 +3,7 @@ import { arrayMove } from '@dnd-kit/sortable';
 import type { DragEndEvent } from '@dnd-kit/core';
 
 import { api } from '@/lib/api';
+import { openEventStream, type EventStream } from '@/lib/api/client';
 import type { MergeResult, PdfDocument } from '@/lib/api/types';
 
 interface UseMergeSessionOptions {
@@ -27,7 +28,7 @@ export function useMergeSession({ outputDir, outputName, overwrite, announce }: 
   const [currentFile, setCurrentFile] = useState<string>('');
   const [result, setResult] = useState<MergeResult | null>(null);
   const [showResult, setShowResult] = useState(false);
-  const eventSourceRef = useRef<EventSource | null>(null);
+  const eventSourceRef = useRef<EventStream | null>(null);
 
   const refresh = useCallback(async () => {
     const r = await api.listDocuments();
@@ -93,30 +94,31 @@ export function useMergeSession({ outputDir, outputName, overwrite, announce }: 
       const r = await api.startMerge(combined, forceOverwrite || overwrite);
       setJobId(r.job_id); setJobStatus('running');
       if (eventSourceRef.current) eventSourceRef.current.close();
-      const es = new EventSource(`/api/merge-jobs/${r.job_id}/events`);
+      const es = openEventStream(`/merge-jobs/${r.job_id}/events`, {
+        onmessage: (ev) => {
+          try {
+            const data = JSON.parse(ev.data);
+            if (data.type === 'progress') { setProgress(data.progress ?? 0); setStage(data.stage ?? ''); setCurrentFile(data.file ?? ''); }
+            else if (data.type === 'result') setResult(data.result);
+            else if (data.type === 'done') {
+              setJobStatus(data.status); es.close();
+              api.report(r.job_id).then((rep) => {
+                setResult(rep); setShowResult(true);
+                announce(
+                  rep.status === 'cancelled'
+                    ? 'Unión cancelada.'
+                    : rep.status === 'completed'
+                      ? `Unión completada: ${rep.total_pages} páginas.`
+                      : `Unión terminada con ${rep.errors?.length ?? 0} problema(s).`,
+                );
+              }).catch(() => {});
+            }
+            else if (data.type === 'error') setJobStatus('failed');
+          } catch {}
+        },
+        onerror: () => es.close(),
+      });
       eventSourceRef.current = es;
-      es.onmessage = (ev) => {
-        try {
-          const data = JSON.parse(ev.data);
-          if (data.type === 'progress') { setProgress(data.progress ?? 0); setStage(data.stage ?? ''); setCurrentFile(data.file ?? ''); }
-          else if (data.type === 'result') setResult(data.result);
-          else if (data.type === 'done') {
-            setJobStatus(data.status); es.close();
-            api.report(r.job_id).then((rep) => {
-              setResult(rep); setShowResult(true);
-              announce(
-                rep.status === 'cancelled'
-                  ? 'Unión cancelada.'
-                  : rep.status === 'completed'
-                    ? `Unión completada: ${rep.total_pages} páginas.`
-                    : `Unión terminada con ${rep.errors?.length ?? 0} problema(s).`,
-              );
-            }).catch(() => {});
-          }
-          else if (data.type === 'error') setJobStatus('failed');
-        } catch {}
-      };
-      es.onerror = () => es.close();
     } catch (e) { setJobStatus('failed'); alert('Error al iniciar unión: ' + (e as Error).message); }
   };
 

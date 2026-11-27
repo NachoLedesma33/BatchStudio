@@ -6,6 +6,8 @@ from pathlib import Path
 from app.core.config import CONFIG, AppConfig
 from app.db.connection import Database
 from app.db.migrate import migrate
+from app.db.postgres import PostgresDatabase
+from app.db.repositories.api_tokens import ApiTokenRepository
 from app.db.repositories.documents import DocumentRepository
 from app.db.repositories.history import HistoryRepository
 from app.db.repositories.jobs import JobRepository
@@ -38,12 +40,14 @@ from app.services.event_bus import EventBus
 from app.services.job_worker import JobWorker
 from app.services.path_policy import PathPolicy
 from app.services.preview_cache import PreviewCache
+from app.storage import StorageBackend, build_storage
 
 
 @dataclass
 class Services:
     config: AppConfig
-    db: Database
+    db: Database | PostgresDatabase
+    api_tokens: ApiTokenRepository
     sessions: SessionRepository
     documents: DocumentRepository
     pages: PageRepository
@@ -58,6 +62,7 @@ class Services:
     path_policy: PathPolicy
     previews: PreviewCache
     capabilities: CapabilityService
+    storage: StorageBackend
 
     def close(self) -> None:
         self.worker.stop()
@@ -67,9 +72,13 @@ class Services:
 def build_services(config: AppConfig | None = None, *, db_path: str | Path | None = None) -> Services:
     cfg = config or CONFIG
     cfg.ensure_dirs()
-    db = Database(db_path or cfg.db_path)
+    if cfg.is_cloud:
+        db: Database | PostgresDatabase = PostgresDatabase(cfg.db_url)
+    else:
+        db = Database(db_path or cfg.db_path)
     migrate(db, cfg.migrations_dir)
 
+    api_tokens = ApiTokenRepository(db)
     sessions = SessionRepository(db)
     documents = DocumentRepository(db)
     pages = PageRepository(db)
@@ -80,6 +89,7 @@ def build_services(config: AppConfig | None = None, *, db_path: str | Path | Non
     settings = SettingsRepository(db)
     sessions.ensure_default()
 
+    storage = build_storage(cfg)
     registry = OperationRegistry()
     registry.register(MergeOperation(documents))
     registry.register(SplitOperation(documents, cfg))
@@ -106,10 +116,14 @@ def build_services(config: AppConfig | None = None, *, db_path: str | Path | Non
         registry=registry,
         tmp_root=cfg.temp_dir,
         bus=events,
+        storage=storage,
+        config=cfg,
+        sessions=sessions,
     )
     return Services(
         config=cfg,
         db=db,
+        api_tokens=api_tokens,
         sessions=sessions,
         documents=documents,
         pages=pages,
@@ -124,6 +138,7 @@ def build_services(config: AppConfig | None = None, *, db_path: str | Path | Non
         path_policy=PathPolicy(cfg, documents, jobs),
         previews=PreviewCache(cfg),
         capabilities=CapabilityService(cfg),
+        storage=storage,
     )
 
 

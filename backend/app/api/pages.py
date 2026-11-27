@@ -1,11 +1,12 @@
 from __future__ import annotations
 
-from typing import Any, List
+from typing import List
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
 from app.api.deps import get_services, get_session_id
+from app.api.documents import scoped_document
 from app.core.errors import ApiError
 from app.services.container import Services
 
@@ -30,10 +31,7 @@ class PatchPageRequest(BaseModel):
 
 
 def _doc(services: Services, session_id: str, document_id: str):
-    for doc in services.documents.list(session_id):
-        if doc.id == document_id:
-            return doc
-    return None
+    return scoped_document(services, session_id, document_id)
 
 
 @router.get("/documents/{document_id}/pages")

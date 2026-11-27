@@ -5,6 +5,7 @@ from typing import Any
 
 from app.db.connection import Database
 from app.db.repositories._common import dumps, loads, now_iso
+from app.db.repositories.sessions import DEFAULT_SESSION_ID
 
 
 class HistoryRepository:
@@ -44,6 +45,18 @@ class HistoryRepository:
     def list(self, limit: int = 50) -> list[dict[str, Any]]:
         rows = self.db.connect().execute(
             "SELECT * FROM history ORDER BY created_at DESC LIMIT ?", (limit,)
+        ).fetchall()
+        return [self._row(row) for row in rows]
+
+    def list_for_session(self, session_id: str, limit: int = 50) -> list[dict[str, Any]]:
+        """Historial de una sesión, vía el job/operación que lo originó."""
+        rows = self.db.connect().execute(
+            "SELECT h.* FROM history h"
+            " LEFT JOIN jobs j ON j.id = h.job_id"
+            " LEFT JOIN operations o ON o.id = j.operation_id"
+            " WHERE COALESCE(o.session_id, ?) = ?"
+            " ORDER BY h.created_at DESC LIMIT ?",
+            (DEFAULT_SESSION_ID, session_id, limit),
         ).fetchall()
         return [self._row(row) for row in rows]
 

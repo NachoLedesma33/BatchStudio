@@ -86,6 +86,9 @@ class CropOperation(Operation):
         except (TypeError, ValueError):
             plan.errors.append(PlanMessage("INVALID_MARGINS", "Los márgenes deben ser números."))
             return plan
+        if any(value < 0 for value in (top, right, bottom, left)):
+            plan.errors.append(PlanMessage("INVALID_MARGINS", "Los márgenes no pueden ser negativos."))
+            return plan
 
         for doc in docs:
             page_count = doc.page_count or 0
@@ -160,6 +163,8 @@ class CropOperation(Operation):
                     processed += 1
                     ctx.item(item.index, item.label, "processing")
                     target = Path(item.output_path or "")
+                    tmp = None
+                    new_doc = None
                     try:
                         target = _reserve_target(target, policy)
                         tmp = target.with_name(f".{uuid.uuid4().hex}.pdf")
@@ -168,6 +173,10 @@ class CropOperation(Operation):
                         for page_no in (item.pages or []):
                             src_page = source[page_no - 1]
                             rect = src_page.rect
+                            if left + right >= rect.width or top + bottom >= rect.height:
+                                raise ValueError(
+                                    f"Los márgenes dejan la página {page_no} sin contenido."
+                                )
                             crop = pymupdf.Rect(
                                 rect.x0 + left,
                                 rect.y0 + top,
@@ -177,12 +186,9 @@ class CropOperation(Operation):
                             new_page = new_doc.new_page(width=crop.width, height=crop.height)
                             new_page.show_pdf_page(new_page.rect, source, page_no - 1, clip=crop)
                         new_doc.save(tmp, garbage=4, deflate=True)
-                        new_doc.close()
                         os.replace(tmp, target)
-                        tmp.unlink(missing_ok=True)
                         _verify_pdf(target, len(item.pages or []))
-                        published = getattr(self, "_published", 0) + 1
-                        self._published = published
+                        published += 1
                         ctx.item(item.index, item.label, "completed", output_path=str(target))
                         executed.append(ExecutedItem(item.index, item.label, "completed", str(target)))
                     except Exception as exc:  # noqa: BLE001
@@ -190,21 +196,25 @@ class CropOperation(Operation):
                         ctx.item(item.index, item.label, "failed", message=message)
                         executed.append(ExecutedItem(item.index, item.label, "failed", None, message))
                         errors.append({"path": source_path, "output_path": str(target), "message": message})
+                    finally:
+                        if new_doc is not None:
+                            _close_source(new_doc)
+                        if tmp is not None:
+                            tmp.unlink(missing_ok=True)
                     ctx.progress("cropping", 100.0 * processed / max(1, total), current=item.label, done=processed, total=total)
             finally:
                 _close_source(source)
 
         if cancelled:
             status = "cancelled"
-        elif errors and not any(e.get("status") == "completed" for e in []):
-            status = "failed" if not executed else "completed_with_errors"
+        elif errors and published == 0:
+            status = "failed"
         elif errors:
             status = "completed_with_errors"
         else:
             status = "completed"
 
-        # fix published count
-        published_count = sum(1 for e in executed if e.status == "completed")
+        published_count = published
 
         output_dirs = sorted({str(Path(item.output_path).parent) for item in plan.items if item.output_path})
         output = {
@@ -213,7 +223,7 @@ class CropOperation(Operation):
             "total_pages": sum(len(item.pages or []) for item in plan.items),
             "output_dirs": output_dirs,
             "output_path": output_dirs[0] if len(output_dirs) == 1 else None,
-            "outputs": [item.output_path for item in executed if item.status == "completed"],
+            "outputs": [item.output_path for item in executed if item.status == "completed" and item.output_path],
             "errors": errors,
             "cancelled": cancelled,
         }

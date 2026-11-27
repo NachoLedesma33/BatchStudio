@@ -16,7 +16,9 @@ def _import_paths(client: TestClient, paths: list[Path]) -> list[dict]:
 
 
 def test_health_and_capabilities(client: TestClient) -> None:
-    assert client.get("/api/health").json() == {"status": "ok"}
+    health = client.get("/api/health").json()
+    assert health["status"] == "ok"
+    assert health["mode"] == "local"
     started = time.perf_counter()
     response = client.get("/api/capabilities")
     assert response.status_code == 200

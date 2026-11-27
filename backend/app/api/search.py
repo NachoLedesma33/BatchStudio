@@ -1,11 +1,10 @@
 from __future__ import annotations
 
-from typing import Any
-
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel
 
 from app.api.deps import get_services, get_session_id
+from app.api.documents import document_source, scoped_document
 from app.services.container import Services
 
 router = APIRouter(prefix="/api", tags=["search"])
@@ -40,9 +39,8 @@ def rebuild_index(
             continue
         import pymupdf
 
-        path = doc.path
         try:
-            with pymupdf.open(path) as pdf:
+            with document_source(services, doc) as source, pymupdf.open(source) as pdf:
                 if pdf.needs_pass:
                     continue
                 pages_text = []
@@ -77,20 +75,12 @@ def document_search(
     services: Services = Depends(get_services),
     session_id: str = Depends(get_session_id),
 ):
-    doc = None
-    for d in services.documents.list(session_id):
-        if d.id == document_id:
-            doc = d
-            break
-    if doc is None:
-        from app.core.errors import ApiError
-
-        raise ApiError("DOCUMENT_NOT_FOUND", "El documento no existe en el lote.", status_code=404)
+    doc = scoped_document(services, session_id, document_id)
     import pymupdf
 
     results = []
     try:
-        with pymupdf.open(doc.path) as pdf:
+        with document_source(services, doc) as source, pymupdf.open(source) as pdf:
             if pdf.needs_pass:
                 return {"results": []}
             for i in range(pdf.page_count):

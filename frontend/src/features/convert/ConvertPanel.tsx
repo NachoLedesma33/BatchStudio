@@ -7,6 +7,7 @@ import { Progress } from '@/components/ui/progress';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 
 import { api } from '@/lib/api';
+import { CLOUD_MODE, openEventStream } from '@/lib/api/client';
 import type { PdfDocument } from '@/lib/api';
 
 interface ConvertPanelProps {
@@ -94,22 +95,23 @@ export function ConvertPanel({ docs, outputDir, announce }: ConvertPanelProps) {
 
       const r = await api.createJob(mode, params);
       setJobStatus('running');
-      const es = new EventSource(`/api/jobs/${r.job_id}/events`);
-      es.onmessage = (ev) => {
-        try {
-          const data = JSON.parse(ev.data);
-          if (data.type === 'progress') { setProgress(data.progress ?? 0); setStage(data.stage ?? ''); }
-          else if (data.type === 'done') {
-            setJobStatus(data.status);
-            es.close();
-            api.jobReport(r.job_id).then((rep) => {
-              setResult((rep.result ?? rep) as Record<string, unknown> | null);
-              announce(rep.status === 'completed' ? 'Operación completada.' : 'Operación terminada con problemas.');
-            }).catch(() => {});
-          } else if (data.type === 'error') setJobStatus('failed');
-        } catch {}
-      };
-      es.onerror = () => es.close();
+      const es = openEventStream(`/jobs/${r.job_id}/events`, {
+        onmessage: (ev) => {
+          try {
+            const data = JSON.parse(ev.data);
+            if (data.type === 'progress') { setProgress(data.progress ?? 0); setStage(data.stage ?? ''); }
+            else if (data.type === 'done') {
+              setJobStatus(data.status);
+              es.close();
+              api.jobReport(r.job_id).then((rep) => {
+                setResult((rep.result ?? rep) as Record<string, unknown> | null);
+                announce(rep.status === 'completed' ? 'Operación completada.' : 'Operación terminada con problemas.');
+              }).catch(() => {});
+            } else if (data.type === 'error') setJobStatus('failed');
+          } catch {}
+        },
+        onerror: () => es.close(),
+      });
     } catch (e) {
       setJobStatus('failed');
       setError((e as Error).message);
@@ -182,7 +184,12 @@ export function ConvertPanel({ docs, outputDir, announce }: ConvertPanelProps) {
           </>
         )}
 
-        {mode === 'images-to-pdf' && (
+        {mode === 'images-to-pdf' && CLOUD_MODE && (
+          <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-200">
+            Esta operación necesita rutas locales de imágenes. Usá el modo local.
+          </div>
+        )}
+        {mode === 'images-to-pdf' && !CLOUD_MODE && (
           <>
             <div className="min-w-[200px] space-y-1">
               <label className="text-xs font-medium text-muted-foreground">Imágenes</label>

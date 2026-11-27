@@ -2,10 +2,12 @@ from __future__ import annotations
 
 import shutil
 import uuid
+from contextlib import contextmanager
 from pathlib import Path
+from urllib.parse import urlsplit
 
-from fastapi import APIRouter, Depends, File, Query, UploadFile
-from fastapi.responses import FileResponse
+from fastapi import APIRouter, Depends, File, Query, Request, UploadFile
+from fastapi.responses import FileResponse, RedirectResponse
 
 from app.api.deps import get_services, get_session_id
 from app.core.errors import ApiError
@@ -22,6 +24,39 @@ from app.services.pdf_inspector import inspect_folder, inspect_pdf
 router = APIRouter(prefix="/api", tags=["documents"])
 
 
+def scoped_document(services: Services, session_id: str, document_id: str) -> PdfDocument:
+    """Documento visible para la sesión del token; 404 si es ajeno."""
+    doc = services.documents.get_for_session(document_id, session_id)
+    if doc is None:
+        raise ApiError("DOCUMENT_NOT_FOUND", "El documento no existe en el lote.", status_code=404)
+    return doc
+
+
+def is_remote_uri(value: str | None) -> bool:
+    if not value:
+        return False
+    raw = str(value)
+    return "://" in raw and not raw.lower().startswith("file://")
+
+
+@contextmanager
+def document_source(services: Services, doc: PdfDocument):
+    """Path local legible. En cloud materializa URIs remotas a un temporal."""
+    raw = str(doc.path or "")
+    if raw.lower().startswith("file://"):
+        yield Path(urlsplit(raw).path)
+        return
+    if services.config.is_cloud and is_remote_uri(raw):
+        suffix = Path(urlsplit(raw).path).suffix or ".pdf"
+        target = services.config.temp_dir / f"{uuid.uuid4().hex}{suffix}"
+        try:
+            yield services.storage.materialize(raw, target)
+        finally:
+            target.unlink(missing_ok=True)
+        return
+    yield Path(raw)
+
+
 @router.get("/documents/{document_id}/blank-pages")
 def detect_blank_pages(
     document_id: str,
@@ -29,18 +64,12 @@ def detect_blank_pages(
     session_id: str = Depends(get_session_id),
     services: Services = Depends(get_services),
 ):
-    doc = None
-    for d in services.documents.list(session_id):
-        if d.id == document_id:
-            doc = d
-            break
-    if doc is None:
-        raise ApiError("DOCUMENT_NOT_FOUND", "El documento no existe en el lote.", status_code=404)
+    doc = scoped_document(services, session_id, document_id)
     import pymupdf
 
     blank = []
     try:
-        with pymupdf.open(doc.path) as pdf:
+        with document_source(services, doc) as source, pymupdf.open(source) as pdf:
             if pdf.needs_pass:
                 raise ApiError("PROTECTED", "El PDF está protegido.", status_code=400)
             for i in range(pdf.page_count):
@@ -86,6 +115,10 @@ def import_paths(
     session_id: str = Depends(get_session_id),
     services: Services = Depends(get_services),
 ):
+    if services.config.is_cloud:
+        raise ApiError(
+            "NOT_AVAILABLE", "El modo cloud solo acepta archivos subidos.", status_code=404
+        )
     if len(req.paths) > services.config.max_files:
         raise ApiError(
             "TOO_MANY_FILES",
@@ -112,6 +145,10 @@ def import_folder(
     session_id: str = Depends(get_session_id),
     services: Services = Depends(get_services),
 ):
+    if services.config.is_cloud:
+        raise ApiError(
+            "NOT_AVAILABLE", "Las carpetas locales no están disponibles en cloud.", status_code=404
+        )
     folder = services.path_policy.validate_folder(req.folder)
     docs = inspect_folder(str(folder), req.recursive)
     if len(docs) > services.config.max_files:
@@ -128,6 +165,7 @@ def import_folder(
 
 @router.post("/files/upload")
 async def upload_files(
+    request: Request,
     files: list[UploadFile] = File(...),
     session_id: str = Depends(get_session_id),
     services: Services = Depends(get_services),
@@ -146,6 +184,13 @@ async def upload_files(
             shutil.copyfileobj(upload.file, target)
         doc = inspect_pdf(dest)
         doc.metadata["original_name"] = upload.filename
+        doc.name = safe_name
+        if services.config.is_cloud:
+            owner = str(getattr(request.state, "owner_id", None) or session_id)
+            key = f"{owner}/{session_id}/{uuid.uuid4().hex}_{safe_name}"
+            doc.path = services.storage.save(dest, key)
+            if services.storage.scheme != "file":
+                dest.unlink(missing_ok=True)
         saved = services.documents.upsert(session_id, doc, managed_copy=True)
         results.append(_to_dict(saved))
     services.sessions.touch(session_id)
@@ -177,15 +222,21 @@ def clear_documents(
 
 
 @router.get("/documents/{doc_id}")
-def get_document(doc_id: str, services: Services = Depends(get_services)):
-    doc = services.documents.get(doc_id)
-    if doc is None:
-        raise ApiError("DOCUMENT_NOT_FOUND", "El documento no existe.", status_code=404)
-    return _to_dict(doc)
+def get_document(
+    doc_id: str,
+    session_id: str = Depends(get_session_id),
+    services: Services = Depends(get_services),
+):
+    return _to_dict(scoped_document(services, session_id, doc_id))
 
 
 @router.delete("/documents/{doc_id}")
-def delete_document(doc_id: str, services: Services = Depends(get_services)):
+def delete_document(
+    doc_id: str,
+    session_id: str = Depends(get_session_id),
+    services: Services = Depends(get_services),
+):
+    scoped_document(services, session_id, doc_id)
     if not services.documents.remove(doc_id):
         raise ApiError("DOCUMENT_NOT_FOUND", "El documento no existe.", status_code=404)
     return {"ok": True}
@@ -195,10 +246,10 @@ def delete_document(doc_id: str, services: Services = Depends(get_services)):
 def update_document(
     doc_id: str,
     req: UpdateDocumentRequest,
+    session_id: str = Depends(get_session_id),
     services: Services = Depends(get_services),
 ):
-    if services.documents.get(doc_id) is None:
-        raise ApiError("DOCUMENT_NOT_FOUND", "El documento no existe.", status_code=404)
+    scoped_document(services, session_id, doc_id)
     fields = {}
     if req.included is not None:
         fields["included"] = req.included
@@ -215,19 +266,24 @@ def preview_page(
     doc_id: str,
     page: int,
     scale: float = Query(default=2.0, ge=0.25, le=6.0),
+    session_id: str = Depends(get_session_id),
     services: Services = Depends(get_services),
 ):
-    doc = services.documents.get(doc_id)
-    if doc is None:
-        raise ApiError("DOCUMENT_NOT_FOUND", "El documento no existe.", status_code=404)
-    source = Path(doc.path)
-    if not source.is_file():
-        raise ApiError("FILE_NOT_FOUND", "El archivo del documento ya no existe.", status_code=404)
+    doc = scoped_document(services, session_id, doc_id)
+    if services.config.is_cloud and is_remote_uri(doc.path):
+        url = services.storage.url(doc.path)
+        if url:
+            return RedirectResponse(url, status_code=307)
     try:
-        preview = services.previews.render(source, page, scale)
+        with document_source(services, doc) as source:
+            if not source.is_file():
+                raise ApiError("FILE_NOT_FOUND", "El archivo del documento ya no existe.", status_code=404)
+            preview = services.previews.render(source, page, scale)
     except ValueError as exc:
         raise ApiError("PAGE_OUT_OF_RANGE", str(exc), status_code=400) from exc
-    except Exception as exc:  # noqa: BLE001
+    except ApiError:
+        raise
+    except Exception as exc:
         raise ApiError(
             "PREVIEW_FAILED",
             "No se pudo renderizar la página.",

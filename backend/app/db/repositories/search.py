@@ -18,12 +18,21 @@ class SearchRepository:
             )
 
     def search(self, session_id: str, query: str, limit: int = 50) -> list[dict[str, Any]]:
-        rows = self.db.connect().execute(
-            "SELECT doc_id, page_no, name, snippet(search_index, 4, '[', ']', '...', 12) AS snippet"
-            " FROM search_index WHERE session_id = ? AND search_index MATCH ?"
-            " ORDER BY rank LIMIT ?",
-            (session_id, query, limit),
-        ).fetchall()
+        if getattr(self.db, "is_postgres", False):
+            like = f"%{query}%"
+            rows = self.db.connect().execute(
+                "SELECT doc_id, page_no, name, LEFT(content, 300) AS snippet"
+                " FROM search_index WHERE session_id = ? AND (name ILIKE ? OR content ILIKE ?)"
+                " ORDER BY doc_id, page_no LIMIT ?",
+                (session_id, like, like, limit),
+            ).fetchall()
+        else:
+            rows = self.db.connect().execute(
+                "SELECT doc_id, page_no, name, snippet(search_index, 4, '[', ']', '...', 12) AS snippet"
+                " FROM search_index WHERE session_id = ? AND search_index MATCH ?"
+                " ORDER BY rank LIMIT ?",
+                (session_id, query, limit),
+            ).fetchall()
         return [
             {
                 "doc_id": row["doc_id"],

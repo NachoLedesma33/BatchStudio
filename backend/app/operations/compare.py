@@ -20,14 +20,28 @@ from app.operations.base import (
 from app.operations.split import (
     COLLISION_POLICIES,
     DEFAULT_COLLISION_POLICY,
+    _close_source,
     _is_taken,
     _open_source,
-    _close_source,
     _read_error,
-    ensure_pdf_suffix,
     sanitize_filename,
     unique_output_path,
 )
+
+
+def _render_diff_pages(source_a, source_b) -> list[int]:
+    """Páginas cuyo render gris a baja resolución no coincide."""
+    matrix = pymupdf.Matrix(0.25, 0.25)
+    different: list[int] = []
+    for index in range(min(source_a.page_count, source_b.page_count)):
+        pix_a = source_a[index].get_pixmap(matrix=matrix, colorspace=pymupdf.csGRAY, alpha=False)
+        pix_b = source_b[index].get_pixmap(matrix=matrix, colorspace=pymupdf.csGRAY, alpha=False)
+        if (pix_a.width, pix_a.height) != (pix_b.width, pix_b.height) or pix_a.samples != pix_b.samples:
+            different.append(index + 1)
+    if source_a.page_count != source_b.page_count:
+        for index in range(min(source_a.page_count, source_b.page_count) + 1, max(source_a.page_count, source_b.page_count) + 1):
+            different.append(index)
+    return different
 
 
 def _downloads() -> Path:
@@ -73,7 +87,8 @@ class CompareOperation(Operation):
             plan.errors.append(PlanMessage("SAME_DOCUMENT", "Seleccioná dos documentos distintos."))
             return plan
 
-        target = _downloads() / f"comparacion_{_stem(doc_a)}_{_stem(doc_b)}.txt"
+        filename, _ = sanitize_filename(f"comparacion_{_stem(doc_a)}_{_stem(doc_b)}.txt")
+        target = _downloads() / filename
         collision_policy = str(params.get("collision_policy") or DEFAULT_COLLISION_POLICY).lower()
         if collision_policy not in COLLISION_POLICIES:
             plan.errors.append(PlanMessage("INVALID_COLLISION_POLICY", f"La política «{collision_policy}» no existe."))
@@ -106,38 +121,64 @@ class CompareOperation(Operation):
         return plan
 
     def execute(self, plan, ctx, params):
-        executed = []
-        errors = []
+        executed: list[ExecutedItem] = []
+        errors: list[dict[str, Any]] = []
+        if not plan.items:
+            return OperationResult(status="failed", errors=errors, total_items=0)
         item = plan.items[0]
         ctx.item(item.index, item.label, "processing")
         target = Path(item.output_path or "")
         policy = str(plan.summary.get("collision_policy", DEFAULT_COLLISION_POLICY))
+        source_a = source_b = None
+        tmp = None
+        render_diff: list[int] = []
+        page_counts: dict[str, int] = {}
+        status = "failed"
         try:
-            target = _reserve_target(target, policy)
-            source_a = pymupdf.open(plan.summary["doc_a"])
-            source_b = pymupdf.open(plan.summary["doc_b"])
-            text_a = "\n".join(page.get_text() for page in source_a)
-            text_b = "\n".join(page.get_text() for page in source_b)
-            source_a.close()
-            source_b.close()
-            diff = difflib.unified_diff(
-                text_a.splitlines(),
-                text_b.splitlines(),
-                fromfile=plan.summary["name_a"],
-                tofile=plan.summary["name_b"],
-                lineterm="",
-            )
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text("\n".join(diff), encoding="utf-8")
-            ctx.item(item.index, item.label, "completed", output_path=str(target))
-            executed.append(ExecutedItem(item.index, item.label, "completed", str(target)))
-            status = "completed"
+            if ctx.cancelled:
+                message = "Cancelado por el usuario."
+                ctx.item(item.index, item.label, "cancelled", message=message)
+                executed.append(ExecutedItem(item.index, item.label, "cancelled", None, message))
+                status = "cancelled"
+            else:
+                target = _reserve_target(target, policy)
+                source_a = _open_source(plan.summary["doc_a"])
+                source_b = _open_source(plan.summary["doc_b"])
+                text_a = "\n".join(page.get_text() for page in source_a)
+                text_b = "\n".join(page.get_text() for page in source_b)
+                page_counts = {
+                    "a": source_a.page_count,
+                    "b": source_b.page_count,
+                }
+                render_diff = _render_diff_pages(source_a, source_b)
+                diff = difflib.unified_diff(
+                    text_a.splitlines(),
+                    text_b.splitlines(),
+                    fromfile=plan.summary["name_a"],
+                    tofile=plan.summary["name_b"],
+                    lineterm="",
+                )
+                target.parent.mkdir(parents=True, exist_ok=True)
+                tmp = ctx.tmp_dir / f".{uuid.uuid4().hex}.txt"
+                tmp.parent.mkdir(parents=True, exist_ok=True)
+                tmp.write_text("\n".join(diff), encoding="utf-8")
+                os.replace(tmp, target)
+                ctx.item(item.index, item.label, "completed", output_path=str(target))
+                executed.append(ExecutedItem(item.index, item.label, "completed", str(target)))
+                status = "completed"
         except Exception as exc:  # noqa: BLE001
-            message = str(exc) or "No se pudo comparar."
+            message = _read_error(exc)
             ctx.item(item.index, item.label, "failed", message=message)
             executed.append(ExecutedItem(item.index, item.label, "failed", None, message))
             errors.append({"path": plan.summary.get("doc_a"), "output_path": str(target), "message": message})
             status = "failed"
+        finally:
+            for source in (source_a, source_b):
+                if source is not None:
+                    _close_source(source)
+            if tmp is not None:
+                tmp.unlink(missing_ok=True)
+            ctx.progress("comparing", 100.0 if status == "completed" else 0.0, current=item.label, done=1, total=1)
         output_dirs = [str(target.parent)]
         output = {
             "status": status,
@@ -147,7 +188,9 @@ class CompareOperation(Operation):
             "output_path": str(target) if status == "completed" else None,
             "outputs": [str(target)] if status == "completed" else [],
             "errors": errors,
-            "cancelled": False,
+            "cancelled": status == "cancelled",
+            "render_diff_pages": render_diff,
+            "page_counts": page_counts,
         }
         return OperationResult(status=status, output=output, items=executed, errors=errors, total_items=1, total_pages=0)
 

@@ -17,18 +17,36 @@ class SessionRepository:
         existing = self.get(DEFAULT_SESSION_ID)
         if existing:
             return existing
-        return self.create(name="Sesión local", session_id=DEFAULT_SESSION_ID)
+        return self.create(name="Sesión local", session_id=DEFAULT_SESSION_ID, owner_id="local")
 
-    def create(self, name: str, session_id: str | None = None) -> dict[str, Any]:
+    def create(
+        self,
+        name: str,
+        session_id: str | None = None,
+        *,
+        owner_id: str = "local",
+    ) -> dict[str, Any]:
         sid = session_id or str(uuid.uuid4())
         stamp = now_iso()
         with self.db.transaction() as conn:
             conn.execute(
-                "INSERT INTO sessions (id, name, created_at, updated_at, last_opened_at, state_json)"
-                " VALUES (?, ?, ?, ?, ?, '{}')",
-                (sid, name or "Sesión sin nombre", stamp, stamp, stamp),
+                "INSERT INTO sessions (id, name, owner_id, created_at, updated_at, last_opened_at, state_json)"
+                " VALUES (?, ?, ?, ?, ?, ?, '{}')",
+                (sid, name or "Sesión sin nombre", owner_id, stamp, stamp, stamp),
             )
         return self.get(sid)  # type: ignore[return-value]
+
+    def get_for_owner(self, session_id: str, owner_id: str) -> dict[str, Any] | None:
+        row = self.db.connect().execute(
+            "SELECT * FROM sessions WHERE id = ? AND owner_id = ?", (session_id, owner_id)
+        ).fetchone()
+        return self._row(row) if row else None
+
+    def first_for_owner(self, owner_id: str) -> dict[str, Any] | None:
+        row = self.db.connect().execute(
+            "SELECT * FROM sessions WHERE owner_id = ? ORDER BY created_at LIMIT 1", (owner_id,)
+        ).fetchone()
+        return self._row(row) if row else None
 
     def get(self, session_id: str) -> dict[str, Any] | None:
         row = self.db.connect().execute("SELECT * FROM sessions WHERE id = ?", (session_id,)).fetchone()
@@ -71,6 +89,7 @@ class SessionRepository:
         return {
             "id": row["id"],
             "name": row["name"],
+            "owner_id": row["owner_id"] if "owner_id" in row.keys() else "local",
             "created_at": row["created_at"],
             "updated_at": row["updated_at"],
             "last_opened_at": row["last_opened_at"],

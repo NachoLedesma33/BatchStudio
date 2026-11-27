@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { api } from '@/lib/api';
+import { openEventStream, type EventStream } from '@/lib/api/client';
 import type { OperationPlan, PdfDocument } from '@/lib/api';
 
 interface UseSplitSessionOptions {
@@ -33,7 +34,7 @@ export function useSplitSession({ outputDir, announce }: UseSplitSessionOptions)
   const [currentFile, setCurrentFile] = useState<string>('');
   const [result, setResult] = useState<Record<string, unknown> | null>(null);
   const [showResult, setShowResult] = useState(false);
-  const eventSourceRef = useRef<EventSource | null>(null);
+  const eventSourceRef = useRef<EventStream | null>(null);
 
   const refresh = useCallback(async () => {
     const r = await api.listDocuments();
@@ -90,32 +91,33 @@ export function useSplitSession({ outputDir, announce }: UseSplitSessionOptions)
       const r = await api.createJob('split', buildParams());
       setJobId(r.job_id); setJobStatus('running');
       if (eventSourceRef.current) eventSourceRef.current.close();
-      const es = new EventSource(`/api/jobs/${r.job_id}/events`);
+      const es = openEventStream(`/jobs/${r.job_id}/events`, {
+        onmessage: (ev) => {
+          try {
+            const data = JSON.parse(ev.data);
+            if (data.type === 'progress') {
+              setProgress(data.progress ?? 0);
+              setStage(data.stage ?? '');
+              setCurrentFile(data.file ?? data.current ?? '');
+            } else if (data.type === 'result') {
+              setResult((data.result ?? null) as Record<string, unknown> | null);
+            } else if (data.type === 'done') {
+              setJobStatus(data.status);
+              es.close();
+              api.jobReport(r.job_id).then((rep) => {
+                const r = rep as { status?: string; result?: { total_files?: number } | null; errors?: unknown[] };
+                setResult((r.result ?? (rep as Record<string, unknown>)) as Record<string, unknown> | null);
+                setShowResult(true);
+                announce(r.status === 'cancelled' ? 'División cancelada.' : r.status === 'completed' ? `División completada: ${r.result?.total_files ?? 0} archivos.` : `División terminada con ${r.errors?.length ?? 0} problema(s).`);
+              }).catch(() => {});
+            } else if (data.type === 'error') {
+              setJobStatus('failed');
+            }
+          } catch {}
+        },
+        onerror: () => es.close(),
+      });
       eventSourceRef.current = es;
-      es.onmessage = (ev) => {
-        try {
-          const data = JSON.parse(ev.data);
-          if (data.type === 'progress') {
-            setProgress(data.progress ?? 0);
-            setStage(data.stage ?? '');
-            setCurrentFile(data.file ?? data.current ?? '');
-          } else if (data.type === 'result') {
-            setResult((data.result ?? null) as Record<string, unknown> | null);
-          } else if (data.type === 'done') {
-            setJobStatus(data.status);
-            es.close();
-            api.jobReport(r.job_id).then((rep) => {
-              const r = rep as { status?: string; result?: { total_files?: number } | null; errors?: unknown[] };
-              setResult((r.result ?? (rep as Record<string, unknown>)) as Record<string, unknown> | null);
-              setShowResult(true);
-              announce(r.status === 'cancelled' ? 'División cancelada.' : r.status === 'completed' ? `División completada: ${r.result?.total_files ?? 0} archivos.` : `División terminada con ${r.errors?.length ?? 0} problema(s).`);
-            }).catch(() => {});
-          } else if (data.type === 'error') {
-            setJobStatus('failed');
-          }
-        } catch {}
-      };
-      es.onerror = () => es.close();
     } catch (e) {
       setJobStatus('failed');
       alert('Error al iniciar la división: ' + (e as Error).message);

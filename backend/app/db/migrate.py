@@ -56,7 +56,7 @@ def migrate(db: Database, migrations_dir: Path | None = None) -> int:
         with db.transaction(immediate=True) as conn:
             for statement in statements:
                 conn.execute(statement)
-            conn.execute(f"PRAGMA user_version = {version}")
+            db.set_user_version(version)
         current = version
     return current
 

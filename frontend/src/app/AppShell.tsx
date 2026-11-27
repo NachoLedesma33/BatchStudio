@@ -22,7 +22,8 @@ import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from '@/components/ui/dialog';
 
-import { api } from '@/lib/api';
+import { api, CLOUD_MODE } from '@/lib/api';
+import { previewUrl } from '@/lib/api/client';
 import type { PdfDocument } from '@/lib/api';
 import { ThemeToggle } from '@/components/theme-toggle';
 import { ShortcutsDialog } from '@/components/shortcuts-dialog';
@@ -258,7 +259,7 @@ export default function AppShell() {
             <FileText className="h-4 w-4" />
           </div>
           <span className="text-sm font-semibold">PDF Batch Studio</span>
-          <Badge variant="outline" className="px-1.5 py-0 text-[10px] text-muted-foreground">LOCAL</Badge>
+          <Badge variant="outline" className="px-1.5 py-0 text-[10px] text-muted-foreground">{CLOUD_MODE ? 'CLOUD' : 'LOCAL'}</Badge>
         </div>
         <div className="flex items-center gap-0.5">
           <ThemeToggle />
@@ -284,7 +285,9 @@ export default function AppShell() {
               <Button size="sm" variant={view === 'convert' ? 'default' : 'outline'} onClick={() => setView('convert')}><Wand2 className="mr-1.5 h-3.5 w-3.5" />Convertir</Button>
               <Button size="sm" variant={view === 'jobs' ? 'default' : 'outline'} onClick={() => setView('jobs')}><ListTodo className="mr-1.5 h-3.5 w-3.5" />Cola</Button>
               <Button size="sm" variant={view === 'search' ? 'default' : 'outline'} onClick={() => setView('search')}><Search className="mr-1.5 h-3.5 w-3.5" />Buscar</Button>
-              <Button size="sm" variant={view === 'rules' ? 'default' : 'outline'} onClick={() => setView('rules')}><Settings className="mr-1.5 h-3.5 w-3.5" />Reglas</Button>
+              {!CLOUD_MODE && (
+                <Button size="sm" variant={view === 'rules' ? 'default' : 'outline'} onClick={() => setView('rules')}><Settings className="mr-1.5 h-3.5 w-3.5" />Reglas</Button>
+              )}
               <Button size="sm" variant="outline" onClick={() => setShowRename(true)}>Renombrar lote</Button>
             </div>
             <h1 id="page-title" className="text-xl font-semibold tracking-tight">{view === 'split' ? 'Dividir PDF' : 'Unir documentos PDF'}</h1>
@@ -349,14 +352,16 @@ export default function AppShell() {
                 {session.uploading ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Plus className="mr-1.5 h-3.5 w-3.5" />}
                 Agregar PDF
               </Button>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <Button size="icon" variant="outline" onClick={() => folderInputRef.current?.click()} disabled={session.uploading} aria-label="Agregar carpeta">
-                    <FolderOpen className="h-4 w-4" />
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent>Agregar una carpeta completa</TooltipContent>
-              </Tooltip>
+              {!CLOUD_MODE && (
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button size="icon" variant="outline" onClick={() => folderInputRef.current?.click()} disabled={session.uploading} aria-label="Agregar carpeta">
+                      <FolderOpen className="h-4 w-4" />
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent>Agregar una carpeta completa</TooltipContent>
+                </Tooltip>
+              )}
             </div>
             <div className="flex gap-2">
               <div className="relative flex-1">
@@ -446,7 +451,7 @@ export default function AppShell() {
               <p className="mt-1 text-xs text-muted-foreground">o elegí archivos o una carpeta desde tu equipo</p>
               <div className="mt-3 flex justify-center gap-2">
                 <Button size="sm" variant="outline" onClick={() => fileInputRef.current?.click()}>Elegir archivos</Button>
-                <Button size="sm" variant="outline" onClick={() => folderInputRef.current?.click()}>Elegir carpeta</Button>
+                {!CLOUD_MODE && <Button size="sm" variant="outline" onClick={() => folderInputRef.current?.click()}>Elegir carpeta</Button>}
               </div>
             </div>
           )}
@@ -549,7 +554,7 @@ export default function AppShell() {
                     </div>
                     <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto rounded-lg bg-muted/60 p-3">
                       <img
-                        src={`/api/documents/${selectedDoc.id}/preview/${previewPage}`}
+                        src={previewUrl(`/documents/${selectedDoc.id}/preview/${previewPage}`)}
                         alt={`Vista previa de ${selectedDoc.name}`}
                         className="max-h-full max-w-full rounded shadow-sm"
                         style={{ zoom: previewZoom }}
@@ -591,15 +596,17 @@ export default function AppShell() {
             <label className="text-xs font-medium text-muted-foreground" htmlFor="out-name">Nombre del archivo final</label>
             <Input id="out-name" value={outputName} onChange={(e) => setOutputName(e.target.value)} placeholder="documentos_unidos.pdf" className="h-9 text-sm" />
           </div>
-          <div className="min-w-[260px] flex-1 space-y-1">
-            <label className="text-xs font-medium text-muted-foreground" htmlFor="out-dir">Carpeta de destino</label>
-            <div className="flex gap-2">
-              <Input id="out-dir" value={outputDir} onChange={(e) => setOutputDir(e.target.value)} placeholder="Vacío = carpeta Descargas" className="h-9 flex-1 text-sm" title={outputDir || 'Vacío = carpeta Descargas'} />
-              <Button variant="outline" className="h-9 flex-shrink-0" onClick={pickFolder} aria-label="Elegir carpeta de destino">
-                <FolderOpen className="mr-1.5 h-4 w-4" /> Elegir carpeta…
-              </Button>
+          {!CLOUD_MODE && (
+            <div className="min-w-[260px] flex-1 space-y-1">
+              <label className="text-xs font-medium text-muted-foreground" htmlFor="out-dir">Carpeta de destino</label>
+              <div className="flex gap-2">
+                <Input id="out-dir" value={outputDir} onChange={(e) => setOutputDir(e.target.value)} placeholder="Vacío = carpeta Descargas" className="h-9 flex-1 text-sm" title={outputDir || 'Vacío = carpeta Descargas'} />
+                <Button variant="outline" className="h-9 flex-shrink-0" onClick={pickFolder} aria-label="Elegir carpeta de destino">
+                  <FolderOpen className="mr-1.5 h-4 w-4" /> Elegir carpeta…
+                </Button>
+              </div>
             </div>
-          </div>
+          )}
           <div className="flex items-center gap-3">
             <label
               className="flex h-9 cursor-pointer select-none items-center gap-1.5 text-xs text-muted-foreground"
@@ -613,9 +620,11 @@ export default function AppShell() {
               />
               Sobrescribir si ya existe
             </label>
-            <Button variant="outline" className="h-9" onClick={saveAs} disabled={session.jobStatus === 'running'}>
-              <Save className="mr-1.5 h-4 w-4" /> Guardar como…
-            </Button>
+            {!CLOUD_MODE && (
+              <Button variant="outline" className="h-9" onClick={saveAs} disabled={session.jobStatus === 'running'}>
+                <Save className="mr-1.5 h-4 w-4" /> Guardar como…
+              </Button>
+            )}
             <Button className="h-9" onClick={() => session.startMerge()} disabled={includedCount === 0 || session.jobStatus === 'running'}>
               {session.jobStatus === 'running' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Merge className="mr-2 h-4 w-4" />}
               {session.jobStatus === 'running' ? 'Uniendo…' : `Unir ${includedCount} documento${includedCount === 1 ? '' : 's'}`}
@@ -688,15 +697,17 @@ export default function AppShell() {
               </SelectContent>
             </Select>
           </div>
-          <div className="min-w-[220px] flex-1 space-y-1">
-            <label className="text-xs font-medium text-muted-foreground">Carpeta de salida</label>
-            <div className="flex gap-2">
-              <Input value={outputDir} onChange={(e) => setOutputDir(e.target.value)} placeholder="Vacío = junto al origen" className="h-9 flex-1 text-sm" />
-              <Button variant="outline" className="h-9 flex-shrink-0" onClick={pickFolder} aria-label="Elegir carpeta de destino">
-                <FolderOpen className="mr-1.5 h-4 w-4" /> Elegir…
-              </Button>
+          {!CLOUD_MODE && (
+            <div className="min-w-[220px] flex-1 space-y-1">
+              <label className="text-xs font-medium text-muted-foreground">Carpeta de salida</label>
+              <div className="flex gap-2">
+                <Input value={outputDir} onChange={(e) => setOutputDir(e.target.value)} placeholder="Vacío = junto al origen" className="h-9 flex-1 text-sm" />
+                <Button variant="outline" className="h-9 flex-shrink-0" onClick={pickFolder} aria-label="Elegir carpeta de destino">
+                  <FolderOpen className="mr-1.5 h-4 w-4" /> Elegir…
+                </Button>
+              </div>
             </div>
-          </div>
+          )}
         </div>
         <div className="flex items-center gap-2">
           <Button variant="outline" size="sm" onClick={split.preview} disabled={split.previewing || split.docs.length === 0}>
@@ -787,7 +798,9 @@ export default function AppShell() {
           {session.result?.output_path && (
             <div className="rounded-lg border bg-muted/50 px-3 py-2">
               <div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Archivo generado</div>
-              <div className="mt-0.5 break-all text-xs">{session.result.output_path}</div>
+              <div className="mt-0.5 break-all text-xs">
+                {CLOUD_MODE ? (session.result.output_path as string).split('/').pop() : session.result.output_path}
+              </div>
             </div>
           )}
 
@@ -806,7 +819,18 @@ export default function AppShell() {
                 <Merge className="mr-1.5 h-4 w-4" /> Sobrescribir y unir
               </Button>
             )}
-            {session.result?.output_path && (
+            {session.result?.output_path && session.jobId && CLOUD_MODE && (
+              <Button size="sm" onClick={() => {
+                void api.downloadArtifact(
+                  session.result!.output_path as string,
+                  session.jobId as string,
+                  (session.result!.output_path as string).split('/').pop() || 'resultado.pdf',
+                );
+              }}>
+                <ExternalLink className="mr-1.5 h-4 w-4" /> Descargar PDF
+              </Button>
+            )}
+            {session.result?.output_path && !CLOUD_MODE && (
               <>
                 <Button variant="outline" size="sm" onClick={() => reveal(session.result!.output_path!)}>
                   <FolderOpen className="mr-1.5 h-4 w-4" /> Abrir carpeta
@@ -834,8 +858,24 @@ export default function AppShell() {
             </DialogDescription>
           </DialogHeader>
           {Array.isArray(split.result?.outputs) && (split.result!.outputs as string[]).length > 0 && (
-            <div className="rounded-lg border bg-muted/50 px-3 py-2 text-xs break-all">
-              {(split.result!.outputs as string[]).slice(0, 5).join('\\n')}
+            <div className="space-y-1 rounded-lg border bg-muted/50 px-3 py-2 text-xs break-all">
+              {(split.result!.outputs as string[]).slice(0, 5).map((output) => (
+                <div key={output} className="flex items-center justify-between gap-2">
+                  <span className="min-w-0 flex-1 truncate">{CLOUD_MODE ? output.split('/').pop() : output}</span>
+                  {CLOUD_MODE && split.jobId && (
+                    <Button
+                      size="xs"
+                      variant="outline"
+                      onClick={() => {
+                        void api.downloadArtifact(output, split.jobId as string, output.split('/').pop() || 'resultado.pdf');
+                      }}
+                    >
+                      Descargar
+                    </Button>
+                  )}
+                </div>
+              ))}
+              {(split.result!.outputs as string[]).length > 5 && <div>… y más</div>}
             </div>
           )}
           {Array.isArray(split.result?.errors) && (split.result!.errors as unknown[]).length > 0 && (
@@ -844,7 +884,7 @@ export default function AppShell() {
             </div>
           )}
           <DialogFooter>
-            {(split.result as any)?.output_dirs && Array.isArray((split.result as any).output_dirs) && ((split.result as any).output_dirs as string[]).length > 0 && (
+            {!CLOUD_MODE && (split.result as any)?.output_dirs && Array.isArray((split.result as any).output_dirs) && ((split.result as any).output_dirs as string[]).length > 0 && (
               <Button variant="outline" size="sm" onClick={() => reveal((split.result!.output_dirs as string[])[0])}>
                 <FolderOpen className="mr-1.5 h-4 w-4" /> Abrir carpeta
               </Button>

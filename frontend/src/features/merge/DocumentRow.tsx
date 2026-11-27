@@ -5,6 +5,7 @@ import { CSS } from '@dnd-kit/utilities';
 import { Badge } from '@/components/ui/badge';
 import { IconButton } from '@/components/icon-button';
 import type { PdfDocument } from '@/lib/api';
+import { previewUrl } from '@/lib/api/client';
 import { formatBytes, STATUS_LABEL, statusVariant } from './document-meta';
 
 export function DocumentRow({ doc, selected, onSelect, onToggleSelect, onRemove, onToggle, duplicateGroup, rowIndex, tabIndex, onKeyDown, onFocus }: {
@@ -65,7 +66,7 @@ export function DocumentRow({ doc, selected, onSelect, onToggleSelect, onRemove,
       <div className="relative h-11 w-8 flex-shrink-0">
         <div className={`h-11 w-8 overflow-hidden rounded border bg-muted ${duplicateGroup ? 'border-amber-400 ring-1 ring-amber-400/60' : 'border-border/60'}`}>
           <img
-            src={`/api/documents/${doc.id}/preview/1`}
+            src={previewUrl(`/documents/${doc.id}/preview/1`)}
             alt=""
             loading="lazy"
             className="h-full w-full object-cover"
