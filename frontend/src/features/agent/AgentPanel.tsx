@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { api } from '@/lib/api';
 import { agentApi, type AgentTool } from '@/lib/api/agent';
 
 interface Message {
@@ -198,12 +199,31 @@ export function AgentPanel({ announce }: AgentPanelProps) {
   const append = (role: Message['role'], text: string) =>
     setMessages((current) => [...current, { id: Date.now() + current.length, role, text }]);
 
-  const run = async (tool: string, args: Record<string, unknown>, approvalToken?: string) => {
+  const run = async (
+    tool: string,
+    args: Record<string, unknown>,
+    approvalToken?: string,
+    prepareIndex = false,
+  ) => {
     setBusy(true);
     try {
+      if (prepareIndex) {
+        const status = await agentApi.execute('search.status', {});
+        const indexed = Number((status.data as { indexed?: number } | undefined)?.indexed ?? 0);
+        if (indexed === 0) {
+          const built = await api.rebuildSearchIndex();
+          append('assistant', `Preparé el índice: ${built.indexed} documentos, ${built.total} páginas. Buscando…`);
+        }
+      }
       const result = await agentApi.execute(tool, args, approvalToken);
       if (result.status === 'ok') {
-        append('assistant', `Listo. ${formatData(result.data)}`);
+        const data = result.data as { results?: unknown[] } | undefined;
+        if (tool === 'search.query' && data && Array.isArray(data.results) && data.results.length === 0) {
+          const term = String(args.query ?? '').trim();
+          append('assistant', `No encontré «${term}» en el lote. Probá otra palabra.`);
+        } else {
+          append('assistant', `Listo. ${formatData(result.data)}`);
+        }
         announce(`Agente: ${tool} completado.`);
       } else if (result.status === 'approval_required') {
         setPending({ token: result.approval_token, tool, args });
@@ -239,7 +259,7 @@ export function AgentPanel({ announce }: AgentPanelProps) {
       .map((field) => `${field.label}: ${String(fieldValues[field.id] ?? field.default)}`)
       .join(' · ');
     append('user', detail ? `${activeIntent.label} · ${detail}` : activeIntent.label);
-    void run(activeIntent.tool, args);
+    void run(activeIntent.tool, args, undefined, activeIntent.id === 'search');
   };
 
   const sendAdvanced = () => {

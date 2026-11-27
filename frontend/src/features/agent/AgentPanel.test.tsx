@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   execute: vi.fn(),
   cancel: vi.fn(),
   tools: vi.fn(),
+  rebuild: vi.fn(),
 }));
 
 vi.mock('@/lib/api/agent', () => ({
@@ -15,6 +16,12 @@ vi.mock('@/lib/api/agent', () => ({
     tools: mocks.tools,
     execute: mocks.execute,
     cancel: mocks.cancel,
+  },
+}));
+
+vi.mock('@/lib/api', () => ({
+  api: {
+    rebuildSearchIndex: mocks.rebuild,
   },
 }));
 
@@ -42,6 +49,7 @@ beforeEach(() => {
     tools: [
       makeTool('documents.list'),
       makeTool('search.query'),
+      makeTool('search.status'),
       makeTool('history.list'),
       makeTool('operation.preview.merge', 'agent:plan'),
       makeTool('operation.run.merge', 'agent:run'),
@@ -50,6 +58,7 @@ beforeEach(() => {
   });
   mocks.execute.mockResolvedValue(okResult);
   mocks.cancel.mockResolvedValue({ cancelled: 1 });
+  mocks.rebuild.mockResolvedValue({ indexed: 1, total: 10 });
 });
 
 describe('AgentPanel', () => {
@@ -66,7 +75,7 @@ describe('AgentPanel', () => {
     expect(await screen.findByText(/Listo\./)).toBeInTheDocument();
   });
 
-  it('compone los argumentos de busqueda con campos con etiqueta', async () => {
+  it('compone los argumentos de busqueda y prepara el indice si falta', async () => {
     const user = userEvent.setup();
     render(<AgentPanel announce={vi.fn()} />);
     await waitFor(() => expect(mocks.tools).toHaveBeenCalledTimes(1));
@@ -75,7 +84,28 @@ describe('AgentPanel', () => {
     fireEvent.change(screen.getByTestId('agent-field-query'), { target: { value: 'factura' } });
     await user.click(screen.getByTestId('agent-send'));
 
+    await waitFor(() => expect(mocks.execute).toHaveBeenCalledWith('search.status', {}));
+    await waitFor(() => expect(mocks.rebuild).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(mocks.execute).toHaveBeenCalledWith('search.query', { query: 'factura', limit: 50 }, undefined));
+    expect(await screen.findByText(/Preparé el índice/)).toBeInTheDocument();
+  });
+
+  it('explica busquedas sin coincidencias en lugar de mostrar JSON vacio', async () => {
+    const user = userEvent.setup();
+    mocks.execute.mockImplementation((tool: string) => Promise.resolve({
+      ...okResult,
+      tool,
+      data: tool === 'search.status' ? { indexed: 191 } : { results: [] },
+    }));
+    render(<AgentPanel announce={vi.fn()} />);
+    await waitFor(() => expect(mocks.tools).toHaveBeenCalledTimes(1));
+
+    await user.click(screen.getByTestId('agent-intent-search'));
+    fireEvent.change(screen.getByTestId('agent-field-query'), { target: { value: 'factura' } });
+    await user.click(screen.getByTestId('agent-send'));
+
+    expect(await screen.findByText(/No encontré «factura» en el lote/)).toBeInTheDocument();
+    expect(mocks.rebuild).not.toHaveBeenCalled();
   });
 
   it('no muestra acciones sin el scope configurado', async () => {
