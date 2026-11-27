@@ -33,6 +33,27 @@ class AskRequest(BaseModel):
     prompt: str = Field(min_length=1, max_length=2_000)
 
 
+_LLM_SAFE_TOOLS = frozenset(
+    {
+        "capabilities.get",
+        "documents.blank_pages",
+        "documents.get",
+        "documents.list",
+        "documents.pages",
+        "documents.search",
+        "history.list",
+        "jobs.get",
+        "jobs.list",
+        "jobs.report",
+        "operations.list",
+        "search.query",
+        "search.status",
+        "sessions.list",
+        "settings.get",
+    }
+)
+
+
 @dataclass(frozen=True)
 class _LlmSettings:
     enabled: bool
@@ -169,6 +190,7 @@ async def ask(
             },
         }
         for tool in executor.registry.all()
+        if tool.name in _LLM_SAFE_TOOLS or tool.name.startswith("operation.preview.")
     ]
     payload = {
         "model": settings.model,

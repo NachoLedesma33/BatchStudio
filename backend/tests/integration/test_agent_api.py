@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from typing import Self
 
 from fastapi.testclient import TestClient
 
@@ -76,6 +77,46 @@ def test_l2_approval_is_one_time_and_bound_to_arguments(client: TestClient, monk
 
 def test_local_llm_is_off_by_default(client: TestClient) -> None:
     assert client.post('/api/agent/ask', json={'prompt': 'hola'}).status_code == 404
+
+
+def test_local_llm_only_sees_safe_read_and_preview_tools(client: TestClient, monkeypatch) -> None:
+    monkeypatch.setenv('PDFBS_LLM_ENABLED', '1')
+    captured: dict[str, object] = {}
+
+    class FakeResponse:
+        def raise_for_status(self) -> None:
+            return None
+
+        def json(self) -> dict:
+            return {'message': {'content': 'Listo.', 'tool_calls': []}}
+
+    class FakeClient:
+        def __init__(self, *args, **kwargs) -> None:
+            return None
+
+        def __enter__(self) -> Self:
+            return self
+
+        def __exit__(self, *args) -> None:
+            return None
+
+        def post(self, url: str, json: dict) -> FakeResponse:
+            captured['payload'] = json
+            return FakeResponse()
+
+    monkeypatch.setattr('app.api.agent.httpx.Client', FakeClient)
+
+    response = client.post('/api/agent/ask', json={'prompt': 'listá los documentos'})
+
+    assert response.status_code == 200
+    names = {
+        item['function']['name']
+        for item in captured['payload']['tools']
+    }
+    assert 'bs__documents__list' in names
+    assert 'bs__operation__preview__merge' in names
+    assert not any(name.startswith('bs__operation__run') for name in names)
+    assert not any('delete' in name or 'apply' in name for name in names)
 
 
 def test_kill_switch_disables_all_agent_endpoints(client: TestClient, monkeypatch) -> None:
