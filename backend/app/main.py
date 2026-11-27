@@ -3,12 +3,12 @@ from __future__ import annotations
 import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Optional
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
+from app.api import agent as agent_api
 from app.api import artifacts as artifacts_api
 from app.api import auth as auth_api
 from app.api import capabilities as capabilities_api
@@ -32,7 +32,7 @@ from app.services.native_dialog import DIALOG_SCRIPT as _DIALOG_SCRIPT  # noqa: 
 UI_DIR_NAME = "ui"
 
 
-def _ui_dir() -> Optional[Path]:
+def _ui_dir() -> Path | None:
     """Carpeta con la interfaz compilada (frontend/dist), si existe."""
     candidates: list[Path] = []
     if getattr(sys, "frozen", False):
@@ -109,6 +109,7 @@ def create_app(
         )
 
     app.include_router(auth_api.router)
+    app.include_router(agent_api.router)
     app.include_router(artifacts_api.router)
     app.include_router(system_api.router)
     app.include_router(capabilities_api.router)
