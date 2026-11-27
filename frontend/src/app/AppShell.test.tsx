@@ -14,11 +14,19 @@ vi.mock('@tanstack/react-virtual', () => ({
   }),
 }));
 
+vi.mock('@/lib/api/agent', () => ({
+  agentApi: {
+    tools: vi.fn().mockResolvedValue({ tools: [], scopes: [] }),
+    execute: vi.fn().mockResolvedValue({ status: 'ok', data: {}, error: '', approval_token: '', audit_seq: 0 }),
+    audit: vi.fn().mockResolvedValue({ events: [] }),
+    cancel: vi.fn().mockResolvedValue({ cancelled: 0 }),
+  },
+}));
+
 const server = setupServer(
   http.get('*/api/documents', () => HttpResponse.json({ documents: [] })),
   http.post('*/api/sessions/autorestore', () => HttpResponse.json({ restored: false, documents: [] })),
   http.post('*/api/sessions/autosave', () => HttpResponse.json({ path: '/tmp/autosave.json' })),
-  http.get('*/api/agent/tools', () => HttpResponse.json({ tools: [], scopes: [] })),
 );
 
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
